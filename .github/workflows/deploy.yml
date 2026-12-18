@@ -68,15 +68,18 @@ jobs:
           mkdir -p data/models data/processed
           gsutil -m cp \
             "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode.pkl" \
+            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib" \
             "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes.pkl" \
             "gs://triageiq-prod-260812-models/models/resolution_predictor_microsoft_vscode.pkl" \
             "gs://triageiq-prod-260812-models/models/resolution_predictor_kubernetes_kubernetes.pkl" \
             "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments.json" \
             "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments_v2.json" \
+            "gs://triageiq-prod-260812-models/models/resolution_evidence_kubernetes_kubernetes.parquet" \
             data/models/
           gsutil -m cp -r \
             "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge" \
             "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge" \
+            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge_v2" \
             data/models/
           gsutil -m cp \
             "gs://triageiq-prod-260812-models/processed/microsoft_vscode_temporal_train.parquet" \
@@ -115,6 +118,12 @@ jobs:
           # 60s boundaries and any start >60s jumped to 120s. Probing every 10s makes the
           # instance ready ~5-10s after the app is up. timeoutSeconds must not exceed
           # periodSeconds (Cloud Run docs); 30 x 10s = a 300s ceiling, more than the old 3 x 60s.
+          # TRIAGE_CLEAN_REQUEST_BODY=1 (G1, D91): /triage cleans the request body before the
+          # classifier and retriever, as their training/index text was cleaned. It was enabled on
+          # the service template on 2026-10-29; stating it here keeps a recreated service correct.
+          # D92.1/D92.4/D92.5 (promoted 2026-10-29, revisions 00104/00106/00108): the retrained
+          # vscode classifier, the 2023-26 k8s index and dated resolution evidence. Each loader
+          # fails closed (family_v2, k8s v2) or warns once (evidence) if its artifact is absent.
           gcloud run deploy ${{ env.SERVICE_NAME }} \
             --image ${{ env.IMAGE }}:${{ github.sha }} \
             --region ${{ env.GCP_REGION }} \
@@ -130,7 +139,7 @@ jobs:
             --startup-probe="httpGet.path=/health,httpGet.port=8080,timeoutSeconds=10,periodSeconds=10,failureThreshold=30" \
             --service-account ${{ env.RUNTIME_SA }} \
             --update-secrets GROQ_API_KEY=groq-api-key:latest,METRICS_TOKEN=metrics-token:latest \
-            --update-env-vars ENVIRONMENT=prod \
+            --update-env-vars ENVIRONMENT=prod,TRIAGE_CLEAN_REQUEST_BODY=1,TRIAGE_VSCODE_CLASSIFIER=family_v2,TRIAGE_K8S_INDEX=v2,TRIAGE_RESOLUTION_EVIDENCE=1 \
             --no-traffic \
             --tag=candidate \
             --quiet

@@ -173,15 +173,42 @@ class ModelStore:
         for repo, slug in _REPO_SLUGS.items():
             try:
                 logger.info("Loading models for %s …", repo)
-                from triage_iq.models.component_classifier import load_classifier
+                from triage_iq.models.component_classifier import (
+                    FamilyV2ArtifactError,
+                    load_classifier,
+                    load_family_v2_classifier,
+                )
+                # Any: the two loaders return different classes sharing the duck-typed
+                # predict_proba_calibrated/classes_ interface that RepoBundle.classifier holds.
+                clf: Any
                 with _timed(f"{slug}.classifier"):
-                    clf = load_classifier(models_dir, slug)
+                    if slug == "microsoft_vscode" and _family_v2_requested():
+                        clf = load_family_v2_classifier(models_dir)
+                    else:
+                        clf = load_classifier(models_dir, slug)
                 with _timed(f"{slug}.detector(bge+faiss)"):
-                    det = _load_detector(models_dir, slug)
+                    det = _load_detector(
+                        models_dir,
+                        slug,
+                        v2=_k8s_index_v2_requested(slug),
+                        vscode_dirname=_vscode_index_dirname(slug),
+                    )
                 with _timed(f"{slug}.predictor"):
                     pred = _load_predictor(models_dir, slug)
                 with _timed(f"{slug}.train_parquet"):
                     train_df = _load_train(processed_dir, slug)
+                priority_model = (
+                    _load_priority_model(models_dir, slug)
+                    if os.environ.get("TRIAGE_PRIORITY_MODEL") == "1"
+                    and slug in _PRIORITY_MODEL_SLUGS
+                    else None
+                )
+                resolution_evidence = (
+                    _load_resolution_evidence(models_dir, slug)
+                    if os.environ.get("TRIAGE_RESOLUTION_EVIDENCE") == "1"
+                    and slug in _RESOLUTION_EVIDENCE_SLUGS
+                    else None
+                )
                 asst = TriageAssistant(
                     repo=repo,
                     classifier=clf,
@@ -193,9 +220,20 @@ class ModelStore:
                     max_tokens=effective_max_tokens,
                     conformal_adjustment=conformal.get(repo),
                     llm_time_budget_s=llm_time_budget_s,
+                    classifier_decides_component=(
+                        os.environ.get("TRIAGE_CLASSIFIER_DECIDES_COMPONENT") == "1"
+                    ),
+                    priority_model=priority_model,
+                    resolution_evidence=resolution_evidence,
                 )
                 bundles[repo] = RepoBundle(clf, det, pred, train_df, asst)
                 logger.info("Loaded %s — OK", repo)
+            except FamilyV2ArtifactError:
+                raise  # fail closed: the operator asked for family_v2, never skip or fall back
+            except K8sIndexArtifactError:
+                raise  # fail closed: the operator asked for the v2 index, never skip or fall back
+            except VscodeIndexArtifactError:
+                raise  # fail closed: the operator asked for a vscode index, never skip or fall back
             except Exception as exc:
                 logger.error("Failed to load %s: %s — skipping", repo, exc)
 
@@ -209,8 +247,186 @@ class ModelStore:
 # Private helpers
 # ---------------------------------------------------------------------------
 
-def _load_detector(models_dir: Path, slug: str):
+# Phase 3b flag 1: only k8s has a priority model (vscode has no priority labels).
+_PRIORITY_MODEL_SLUGS = frozenset({"kubernetes_kubernetes"})
+
+
+def _family_v2_requested() -> bool:
+    """TRIAGE_VSCODE_CLASSIFIER: unset/empty = the served pickle; "family_v2" = the retrained
+    bundle (vscode only). Any other value is a typo and raises rather than silently serving the
+    default."""
+    from triage_iq.models.component_classifier import FamilyV2ArtifactError
+
+    v = os.environ.get("TRIAGE_VSCODE_CLASSIFIER", "")
+    if v in ("", "family_v2"):
+        return v == "family_v2"
+    # FamilyV2ArtifactError so load_all's per-repo "skip on error" does not swallow it
+    raise FamilyV2ArtifactError(f"TRIAGE_VSCODE_CLASSIFIER={v!r}: expected unset or 'family_v2'")
+
+
+class K8sIndexArtifactError(RuntimeError):
+    """TRIAGE_K8S_INDEX was set to something unusable; load_all re-raises it (fail closed)."""
+
+
+_K8S_SLUG = "kubernetes_kubernetes"
+_K8S_INDEX_V2_DIRNAME = "similar_issue_index_kubernetes_kubernetes_bge_v2"
+
+
+def _k8s_index_v2_requested(slug: str) -> bool:
+    """TRIAGE_K8S_INDEX (D92.4): unset/empty = the served k8s index; "v2" = the candidate index
+    in data/models/similar_issue_index_kubernetes_kubernetes_bge_v2/ (index.faiss + meta.pkl,
+    sha256-checked against MANIFEST.sha256). Applies to kubernetes_kubernetes only; any other
+    value is a typo and raises rather than silently serving the default."""
+    v = os.environ.get("TRIAGE_K8S_INDEX", "")
+    if v not in ("", "v2"):
+        # K8sIndexArtifactError so load_all's per-repo "skip on error" does not swallow it
+        raise K8sIndexArtifactError(f"TRIAGE_K8S_INDEX={v!r}: expected unset or 'v2'")
+    return v == "v2" and slug == _K8S_SLUG
+
+
+class VscodeIndexArtifactError(RuntimeError):
+    """TRIAGE_VSCODE_INDEX was set to something unusable; load_all re-raises it (fail closed)."""
+
+
+_VSCODE_SLUG = "microsoft_vscode"
+# value of TRIAGE_VSCODE_INDEX -> directory under data/models/ (unset/empty = the served index)
+_VSCODE_INDEX_DIRNAMES = {
+    "served_dated": "similar_issue_index_microsoft_vscode_served_dated",
+    "v2": "similar_issue_index_microsoft_vscode_bge_v2_dated",
+}
+
+
+def _vscode_index_dirname(slug: str) -> str | None:
+    """TRIAGE_VSCODE_INDEX: unset/empty = the served vscode index (None); "served_dated" or "v2" =
+    the candidate index directory in _VSCODE_INDEX_DIRNAMES (index.faiss + meta.pkl, sha256-checked
+    against MANIFEST.sha256). Applies to microsoft_vscode only; any other value is a typo and
+    raises rather than silently serving the default."""
+    v = os.environ.get("TRIAGE_VSCODE_INDEX", "")
+    if v and v not in _VSCODE_INDEX_DIRNAMES:
+        # VscodeIndexArtifactError so load_all's per-repo "skip on error" does not swallow it
+        raise VscodeIndexArtifactError(
+            f"TRIAGE_VSCODE_INDEX={v!r}: expected unset, 'served_dated' or 'v2'"
+        )
+    return _VSCODE_INDEX_DIRNAMES.get(v) if slug == _VSCODE_SLUG else None
+
+
+def _verify_index_v2_manifest(
+    models_dir: Path,
+    dirname: str,
+    flag: str = "TRIAGE_K8S_INDEX=v2",
+    error: type[RuntimeError] = K8sIndexArtifactError,
+) -> None:
+    """Check index.faiss and meta.pkl of models_dir/dirname against MANIFEST.sha256 (exactly one
+    line each); a missing manifest, line or file, or a hash mismatch raises `error`.
+    Runs BEFORE meta.pkl is unpickled."""
+    import hashlib
+
+    manifest = models_dir / "MANIFEST.sha256"
+    try:
+        parts = [ln.split(None, 1) for ln in manifest.read_text(encoding="utf-8").splitlines()]
+    except OSError as e:
+        raise error(f"{flag} but {manifest} is unreadable") from e
+    for name in ("index.faiss", "meta.pkl"):
+        suffix = f"/{dirname}/{name}"
+        expected = [p[0].lower() for p in parts if len(p) == 2 and p[1].strip().endswith(suffix)]
+        if len(expected) != 1:
+            raise error(
+                f"{flag} but {manifest} has {len(expected)} entries for "
+                f"{dirname}/{name} (need exactly 1)"
+            )
+        path = models_dir / dirname / name
+        try:
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError as e:
+            raise error(f"{flag} but cannot read {path}") from e
+        if actual != expected[0]:
+            raise error(f"{dirname}/{name} sha256 {actual} != MANIFEST {expected[0]}")
+
+
+def _load_priority_model(models_dir: Path, slug: str):
+    """Load the packaged P4 priority model; None (one warning) if missing or unreadable.
+
+    Called once per repo at startup, so the warning is emitted once. None means the flag
+    behaves exactly as if it were off. The artifact is image-baked, not in MANIFEST.sha256.
+    """
+    from triage_iq.models.priority import PriorityModel
+
+    p = models_dir / f"priority_model_{slug}.joblib"
+    if not p.exists():
+        logger.warning(
+            "TRIAGE_PRIORITY_MODEL=1 but artifact %s is missing: serving the LLM priority",
+            p, extra={"event": "priority_model_missing", "repo_slug": slug},
+        )
+        return None
+    try:
+        return PriorityModel.load(p)
+    except Exception as exc:
+        logger.warning(
+            "TRIAGE_PRIORITY_MODEL=1 but %s failed to load (%s): serving the LLM priority",
+            p, exc, extra={"event": "priority_model_unreadable", "repo_slug": slug},
+        )
+        return None
+
+
+# Phase 3b flag 2: evidence exists for k8s only until a refreshed vscode index exists.
+_RESOLUTION_EVIDENCE_SLUGS = frozenset({"kubernetes_kubernetes"})
+
+
+def _load_resolution_evidence(models_dir: Path, slug: str):
+    """Load resolution_evidence_<slug>.parquet; None (one warning) if missing or unreadable.
+
+    Called once per repo at startup, so the warning is emitted once. None means the flag
+    behaves exactly as if it were off. The artifact is image-baked, not in MANIFEST.sha256.
+    """
+    from triage_iq.models.resolution_evidence import ResolutionEvidence
+
+    p = models_dir / f"resolution_evidence_{slug}.parquet"
+    if not p.exists():
+        logger.warning(
+            "TRIAGE_RESOLUTION_EVIDENCE=1 but artifact %s is missing: prompting without evidence",
+            p, extra={"event": "resolution_evidence_missing", "repo_slug": slug},
+        )
+        return None
+    try:
+        ev = ResolutionEvidence.load(p)
+    except Exception as exc:
+        logger.warning(
+            "TRIAGE_RESOLUTION_EVIDENCE=1 but %s failed to load (%s): prompting without evidence",
+            p, exc, extra={"event": "resolution_evidence_unreadable", "repo_slug": slug},
+        )
+        return None
+    if not ev.dated:  # v1 artifact: the as-of filter cannot be applied, so do not use it
+        logger.warning(
+            "TRIAGE_RESOLUTION_EVIDENCE=1 but %s has no item dates (v1): prompting without evidence",
+            p, extra={"event": "resolution_evidence_undated", "repo_slug": slug},
+        )
+        return None
+    return ev
+
+
+def _load_detector(
+    models_dir: Path, slug: str, v2: bool = False, vscode_dirname: str | None = None
+):
     from triage_iq.models.similar_issues import SimilarIssueRetriever
+    if v2:  # TRIAGE_K8S_INDEX=v2, k8s only: no fallback to the served index, ever
+        _verify_index_v2_manifest(models_dir, _K8S_INDEX_V2_DIRNAME)
+        try:
+            det = SimilarIssueRetriever.load(str(models_dir / _K8S_INDEX_V2_DIRNAME))
+        except Exception as e:
+            raise K8sIndexArtifactError(
+                f"TRIAGE_K8S_INDEX=v2 but {_K8S_INDEX_V2_DIRNAME} failed to load: {e}"
+            ) from e
+        logger.info("Loaded similar-issue index %s (TRIAGE_K8S_INDEX=v2)", _K8S_INDEX_V2_DIRNAME)
+        return det
+    if vscode_dirname:  # TRIAGE_VSCODE_INDEX set, vscode only: no fallback to the served index
+        flag = "TRIAGE_VSCODE_INDEX"
+        _verify_index_v2_manifest(models_dir, vscode_dirname, flag, VscodeIndexArtifactError)
+        try:
+            det = SimilarIssueRetriever.load(str(models_dir / vscode_dirname))
+        except Exception as e:
+            raise VscodeIndexArtifactError(f"{flag} but {vscode_dirname} failed to load: {e}") from e
+        logger.info("Loaded similar-issue index %s (%s)", vscode_dirname, flag)
+        return det
     p = models_dir / f"similar_issue_index_{slug}_bge"
     if p.exists():
         return SimilarIssueRetriever.load(str(p))

@@ -31,19 +31,22 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cassette import CassetteMissError, CassettePlayer  # noqa: E402
+from recording_config import (  # noqa: E402,F401  (issue_to_row: re-exported)
+    filter_issues, issue_to_row, load_recording_config, recording_repo_filter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,22 +72,6 @@ class ValidationResult:
     replayed_plan: dict[str, Any] | None = None
 
 
-def issue_to_row(issue: dict) -> pd.Series:
-    """The row the pipeline is called with -- identical to run_eval.compute_scores."""
-    return pd.Series(
-        {
-            "title": issue["title"],
-            "body_clean": issue["body"],
-            "number": issue["number"],
-            "created_at": (
-                pd.Timestamp(issue["created_at"])
-                if issue.get("created_at")
-                else pd.Timestamp("now", tz="UTC")
-            ),
-        }
-    )
-
-
 def build_replay_context(
     cassette_path: Path | None = None,
     eval_set_path: Path | None = None,
@@ -99,21 +86,34 @@ def build_replay_context(
     """
     import run_eval  # light import; shares MODELS_DIR / REPO_MAP / constants with replay tests
 
-    cassette_path = cassette_path or run_eval.CASSETTE_PATH
-    eval_set_path = eval_set_path or run_eval.EVAL_SET_PATH
+    # A separate recording set (TRIAGEIQ_RECORDING_SET_DIR, see record_cassettes.py) lives in its own
+    # directory. Defaulting to the committed paths here made every entry of such a set read as
+    # "issue not in the eval set" (stale_synthesis) and blocked --mode judge on the vscode expansion.
+    set_dir = os.environ.get("TRIAGEIQ_RECORDING_SET_DIR")
+    cassette_path = cassette_path or (
+        Path(set_dir) / "cassettes" / "eval_cassette.json" if set_dir else run_eval.CASSETTE_PATH
+    )
+    eval_set_path = eval_set_path or (
+        Path(set_dir) / "eval_set.jsonl" if set_dir else run_eval.EVAL_SET_PATH
+    )
     for p in (cassette_path, eval_set_path):
         if not Path(p).exists():
             raise CheckpointValidationUnavailable(f"required input missing: {p}")
     try:
         # strict=True, allow_record=False: a miss raises, nothing can ever be written.
         cassette = CassettePlayer(cassette_path, strict=True, allow_record=False)
-        issues = run_eval._load_eval_set(eval_set_path)
+        # TRIAGEIQ_RECORDING_REPOS: out-of-filter repos get no assistant, so none of their artifacts load.
+        repos = recording_repo_filter()
+        issues = filter_issues(run_eval._load_eval_set(eval_set_path), repos)
         from frozen_retriever import build_frozen_retrievers
 
         frozen = build_frozen_retrievers(eval_set_path)
+        config = load_recording_config(run_eval.ROOT, Path(cassette_path).parent)
+        # A set may hold one repo only (record_cassettes._load_models skips the others too).
         assistants = {
-            repo: run_eval._load_models(repo, slug, cassette, frozen)["assistant"]
+            repo: run_eval._load_models(repo, slug, cassette, frozen, config)["assistant"]
             for repo, slug in run_eval.REPO_MAP.items()
+            if repo in frozen and (repos is None or repo in repos)
         }
         judge = None
         if need_judge:

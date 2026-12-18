@@ -21,7 +21,9 @@ from triage_iq.model_config import (
     TRIAGE_PRICE_COMPLETION_PER_MTOK,
     TRIAGE_PRICE_PROMPT_PER_MTOK,
 )
+from triage_iq.models.component_decision import decide_component, repair_component_text
 from triage_iq.models.grounding import compute_grounding_status
+from triage_iq.models.priority import PriorityModel, model_rationale
 from triage_iq.models.resolution import (
     INTERVAL_RECENTRED,
     POINT_ESTIMATE_TRUSTED,
@@ -30,6 +32,7 @@ from triage_iq.models.resolution import (
     naive_scaled_interval,
     repo_slug,
 )
+from triage_iq.models.resolution_evidence import ResolutionEvidence
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +102,13 @@ class LLMTimeBudgetExceeded(RuntimeError):
     it to a signals-only degrade instead of letting a per-minute rate limit hold the request for
     minutes (production 2026-10-11: 4 of 5 /triage calls took 53-135 s, HTTP 200).
     """
+
+
+def _cached_prompt_tokens(usage_obj: object) -> int | None:
+    """`usage.prompt_tokens_details.cached_tokens` as an int, or None if not reported."""
+    details = getattr(usage_obj, "prompt_tokens_details", None)
+    cached = getattr(details, "cached_tokens", None)
+    return cached if isinstance(cached, int) and not isinstance(cached, bool) else None
 
 
 def _retry_after_seconds(exc: BaseException) -> float:
@@ -699,6 +709,12 @@ def _estimate_prompt_tokens(messages: list[dict]) -> int:
 # ---------------------------------------------------------------------------
 
 
+class TriageMetadata(dict):
+    """Per-request metadata dict; `retrieval_top5` rides along as an attribute (not a key)."""
+
+    retrieval_top5: list[dict] | None = None
+
+
 class TriageAssistant:
     """Orchestrates Systems 1–3 and calls an LLM to produce a TriagePlan.
 
@@ -712,6 +728,15 @@ class TriageAssistant:
         )
         plan = assistant.triage(issue_row)
     """
+
+    # Class-level default so tests that build an assistant via __new__ (no __init__) stay off.
+    classifier_decides_component: bool = False
+    # Phase 3b flag 1: None (class default, and whenever the flag is off or the artifact is
+    # missing) leaves priority entirely to the LLM, byte-identical to before.
+    priority_model: PriorityModel | None = None
+    # Phase 3b flag 2: None (class default, flag off, artifact missing, or non-k8s) leaves the
+    # prompt without an evidence block.
+    resolution_evidence: ResolutionEvidence | None = None
 
     def __init__(
         self,
@@ -742,8 +767,20 @@ class TriageAssistant:
         # loader sets it (TRIAGE_LLM_TIME_BUDGET_S, default 15 s: ~5x the 2.8-3.1 s unthrottled
         # stage-4 median measured 2026-10-11) so a rate limit degrades instead of stalling.
         llm_time_budget_s: float | None = None,
+        # Phase 3a (spec-quality-push.md sec. 5): serve the classifier's top-1 unless the LLM
+        # validly overrides within top-3. Off by default: behaviour is unchanged when off.
+        classifier_decides_component: bool = False,
+        # Phase 3b flag 1 (docs/QP3B_DESIGN_2026-10.md): serve the text-only P4 priority. The
+        # loader passes a model only when TRIAGE_PRIORITY_MODEL=1 and the artifact exists (k8s).
+        priority_model: PriorityModel | None = None,
+        # Phase 3b flag 2: fix-PR / closing-comment evidence for the top-3 neighbours in the
+        # prompt. The loader passes it only when TRIAGE_RESOLUTION_EVIDENCE=1 and the artifact loads.
+        resolution_evidence: ResolutionEvidence | None = None,
     ) -> None:
         self.repo = repo
+        self.classifier_decides_component = classifier_decides_component
+        self.priority_model = priority_model
+        self.resolution_evidence = resolution_evidence
         self.llm_time_budget_s = llm_time_budget_s
         # CQR store entry for this repo (loader._load_conformal_adjustments). When present the
         # served interval is the conformal one BEFORE synthesis (ADR-0059 addendum 2026-10-09):
@@ -805,6 +842,14 @@ class TriageAssistant:
         plan.resolution_confidence_pct = signals["resolution_conf_pct"]
         plan.resolution_bucket = signals["resolution_bucket"]
 
+        retrieved_numbers = {s["number"] for s in signals["similar_raw"]}
+        decision = None
+        if self.classifier_decides_component:
+            decision = self._decide_component(plan, signals, issue, retrieved_numbers)
+        priority = None
+        if self.priority_model is not None:
+            priority = self._decide_priority(plan, signals, llm_status)
+
         # Grounding: reconstruction of what the LLM already emitted (component + similar-issue
         # refs), not new attribution elicited from a prompt change — the synthesis prompt is
         # unchanged this iteration. See ADR-0015.
@@ -812,7 +857,6 @@ class TriageAssistant:
             component_source=plan.predicted_component,
             similar_issue_refs=[s.number for s in plan.similar_issues],
         )
-        retrieved_numbers = {s["number"] for s in signals["similar_raw"]}
         resolved = compute_grounding_status(
             plan,
             signals["classifier_top3"],
@@ -844,6 +888,9 @@ class TriageAssistant:
             "total_latency_ms": round(elapsed * 1000, 1),
             "groq_tokens_prompt": usage.get("prompt_tokens", 0),
             "groq_tokens_completion": usage.get("completion_tokens", 0),
+            # Prompt tokens Groq served from its prompt cache (None = not reported / cache hit
+            # from an older cassette entry); measured in the A3 cached-token study.
+            "groq_tokens_cached": usage.get("cached_tokens"),
             # 2026-09-03: was a hardcoded 0.27 for both terms (the retired
             # llama-3.1-8b-instant blended rate, duplicated inline instead of reading
             # model_config.py's constant -- that constant was itself stale and, separately,
@@ -868,6 +915,9 @@ class TriageAssistant:
             "resolution_point_source": signals["resolution_point_source"],
             "resolution_interval_basis": signals["resolution_interval_basis"],
             "resolution_point_clamped": signals.get("resolution_point_clamped", False),
+            # Request-log field (INFO access log): non-zero emb_* count, None if not applicable.
+            "resolution_emb_nonzero": signals.get("resolution_emb_nonzero"),
+            "resolution_emb_columns": signals.get("resolution_emb_columns"),
             "resolution_interval_conformal_applied": signals.get(
                 "resolution_interval_conformal_applied", False
             ),
@@ -889,15 +939,111 @@ class TriageAssistant:
             # judge-provenance fix).
             "synthesis_cache_key": usage.get("cache_key"),
         }
+        if decision is not None:
+            metadata["component_decided_by"] = decision.decided_by
+            metadata["component_llm_proposal"] = decision.llm_proposal
+        if priority is not None:
+            metadata.update(priority)
+        if self.resolution_evidence is not None:  # flag 2 active: present in every path
+            metadata["evidence_neighbours"] = signals.get("resolution_evidence_neighbours", [])
         logger.info(
-            "[%s] Triaged #%s in %.2fs (groq %d+%d tok)",
+            "[%s] Triaged #%s in %.2fs (groq %d+%d tok, cached prompt tok: %s)",
             self.repo,
             issue.get("number", "?"),
             elapsed,
             metadata["groq_tokens_prompt"],
             metadata["groq_tokens_completion"],
+            metadata["groq_tokens_cached"],
         )
+        # Retriever top-5 (rank order, numbers + scores only, no issue text) for the API's
+        # per-request retrieval log (G1 / D90). Carried as an attribute, not a key, so every
+        # consumer that serialises or hashes the whole metadata dict is unchanged.
+        metadata = TriageMetadata(metadata)
+        metadata.retrieval_top5 = [
+            {"number": s["number"], "score": round(float(s["score"]), 4)}
+            for s in signals["similar_raw"]
+        ]
         return plan, metadata
+
+    def _decide_component(
+        self, plan: TriagePlan, signals: dict, issue: pd.Series, retrieved_numbers: set[int]
+    ):
+        """Apply component_decision.decide_component to `plan` in place (flag on only)."""
+        top3 = signals["classifier_top3"]
+        d = decide_component(
+            plan.predicted_component,
+            top3,
+            plan.declared_attribution,
+            str(issue.get("title", "")),
+            str(issue.get("body_clean", "")),
+            retrieved_numbers,
+        )
+        old = plan.predicted_component
+        plan.predicted_component = d.component  # classifier spelling
+        if d.changed:
+            # The LLM's confidence belonged to its own pick; report the classifier's instead.
+            plan.component_confidence = next(
+                (e["confidence"] for e in top3 if e["label"] == d.component),
+                plan.component_confidence,
+            )
+            plan.triage_summary = repair_component_text(plan.triage_summary, old, d.component)
+            plan.suggested_assignee_class = repair_component_text(
+                plan.suggested_assignee_class, old, d.component
+            )
+            plan.suggested_next_steps = [
+                repair_component_text(t, old, d.component) for t in plan.suggested_next_steps
+            ]
+            plan.priority_rationale = repair_component_text(
+                plan.priority_rationale, old, d.component
+            )
+            plan.expected_resolution_summary = repair_component_text(
+                plan.expected_resolution_summary, old, d.component
+            )
+            for s in plan.similar_issues:
+                s.relevance_note = repair_component_text(s.relevance_note, old, d.component)
+            # The declared attribution describes the LLM's old label; keeping it would misstate
+            # the served one. Cleared (not a new field), so no plan/judge schema change.
+            plan.declared_attribution = None
+        return d
+
+    def _decide_priority(self, plan: TriagePlan, signals: dict, llm_status: str) -> dict:
+        """Serve the model's priority (flag on + artifact loaded); returns the metadata keys.
+
+        The LLM's own level is kept as the proposal. Whenever the served level differs from it,
+        the LLM rationale (which argued for its own level, named or not) is replaced by a
+        templated one citing the model probability; when the levels agree the LLM text is kept
+        (post-hoc, like Phase 3a: no prompt change). A fallback plan already carries the model
+        level (see _make_fallback_plan) and has no LLM proposal.
+        """
+        fallback = llm_status == "parse_failure" or llm_status.startswith("degraded_")
+        proposal = None if fallback else plan.priority_guess
+        pm = signals.get("priority_model")
+        # Prompt v3: whether the prompt told the LLM the decided level (False when the model
+        # errored or the prompt was built by an older path).
+        in_prompt = "priority_label" in signals.get("_prompt_extra", {})
+        if pm is None:  # model errored at serve time: the LLM's priority stands
+            return {
+                "priority_decided_by": "llm",
+                "priority_llm_proposal": proposal,
+                "priority_model_proba": None,
+                "priority_in_prompt": in_prompt,
+                "priority_safety_net_fired": False,
+            }
+        fired = False
+        if proposal is not None:
+            plan.priority_guess = pm.label
+            if proposal != pm.label:
+                # Safety net: prompt v3 told the LLM to explain pm.label, yet it returned another
+                # level. The served level stays the model's; counted in metadata.
+                fired = True
+                plan.priority_rationale = model_rationale(pm.label, pm.proba, proposal)
+        return {
+            "priority_decided_by": "model",
+            "priority_llm_proposal": proposal,
+            "priority_model_proba": pm.proba,
+            "priority_in_prompt": in_prompt,
+            "priority_safety_net_fired": fired,
+        }
 
     def triage_batch(
         self, df: pd.DataFrame, delay: float = 0.5
@@ -1038,7 +1184,12 @@ class TriageAssistant:
         # System 1: TF-IDF top-3 (calibrated probabilities when calibrator is present)
         t1 = time.perf_counter()
         try:
-            proba = self.classifier.predict_proba_calibrated(pd.Series([text]))
+            clf_text = text
+            if getattr(self.classifier, "uses_raw_body_text", False) is True:
+                # family_v2 was trained on title + raw body[:4000]; body_raw is set only when
+                # TRIAGE_CLEAN_REQUEST_BODY cleans body_clean, else body_clean is the raw body.
+                clf_text = self.classifier.serving_text(title, str(issue.get("body_raw", body)))
+            proba = self.classifier.predict_proba_calibrated(pd.Series([clf_text]))
             classes = self.classifier.classes_()
             top_idx = np.argsort(proba[0])[::-1][:3]
             classifier_top3 = [
@@ -1062,15 +1213,36 @@ class TriageAssistant:
                 exclude = self.detector.match_indexed_issue(
                     str(issue.get("title", "")), str(issue.get("body_clean", ""))
                 )
+            # Created-before filter (serving, non-strict): only when the request carries a
+            # created_at. api/app.py defaults it to now, so for a new issue every indexed
+            # neighbour is older and this is a no-op; it bites on backfill/replay calls with a
+            # past created_at. Undated neighbours/indexes are kept (see SimilarIssueRetriever).
+            # Passed only when present so detectors without the kwarg (eval's frozen retriever
+            # accepts and ignores it) keep working for dateless callers.
+            retr_kwargs: dict = {}
+            q_created = issue.get("created_at")
+            if q_created is not None and not pd.isna(q_created):
+                from triage_iq.models.similar_issues import to_utc_datetime64
+
+                # An unparseable created_at must not empty the neighbours via the except below:
+                # serving drops the filter for that request instead (fail open here, as for
+                # undated indexes; the strict eval/recording paths raise elsewhere).
+                try:
+                    to_utc_datetime64(q_created)
+                    retr_kwargs["created_before"] = q_created
+                except (ValueError, TypeError):
+                    logger.warning("created_at %r unparseable; created-before filter skipped", q_created)
             if self.repo in RESOLUTION_EMBEDDINGS_REPOS and hasattr(
                 self.detector, "retrieve_with_embedding"
             ):
                 # Same single encode as retrieve(); the vector is reused by System 3 (ADR-0062).
                 similar_raw, query_emb = self.detector.retrieve_with_embedding(
-                    text, k=5, exclude_number=exclude
+                    text, k=5, exclude_number=exclude, **retr_kwargs
                 )
             else:
-                similar_raw = self.detector.retrieve(text, k=5, exclude_number=exclude)
+                similar_raw = self.detector.retrieve(
+                    text, k=5, exclude_number=exclude, **retr_kwargs
+                )
         except Exception as e:
             logger.warning("Retrieval failed: %s", e)
             similar_raw = []
@@ -1079,6 +1251,10 @@ class TriageAssistant:
 
         # System 3: resolution prediction (float + bucket)
         t3 = time.perf_counter()
+        # Positive proof that emb_* were computed (not zero-filled) for repos that use them:
+        # None = repo does not use embeddings or the predictor did not run.
+        emb_nonzero: int | None = None
+        emb_columns: int | None = None
         try:
             from triage_iq.models.resolution import engineer_features
 
@@ -1093,6 +1269,15 @@ class TriageAssistant:
                 if col not in feats.columns:
                     feats[col] = 0.0
             feats = feats[self.predictor.feature_names]
+            if emb_kwargs:
+                emb_cols = [c for c in feats.columns if c.startswith("emb_")]
+                emb_columns = len(emb_cols)
+                emb_nonzero = int(np.count_nonzero(feats[emb_cols].to_numpy()))
+                logger.info(
+                    "Resolution embeddings active: %d/%d emb_* features non-zero",
+                    emb_nonzero, emb_columns,
+                    extra={"repo": self.repo, "emb_nonzero": emb_nonzero, "emb_columns": emb_columns},
+                )
 
             # Float output → drives LLM prompt (empirically better than bucket-only)
             pred_hrs = self.predictor.predict(feats)[0]
@@ -1127,6 +1312,37 @@ class TriageAssistant:
 
         # Config C: include bucket in prompt when TRIAGE_PROMPT_INCLUDE_BUCKET=1
         _include_bucket = os.environ.get("TRIAGE_PROMPT_INCLUDE_BUCKET") == "1"
+
+        # Prompt v3 (docs/QP3B_DESIGN_2026-10.md). prompt_extra stays empty with both flags off,
+        # so the prompt is byte-identical to v2 (C1).
+        prompt_extra: dict = {}
+        priority_pred = None
+        if self.priority_model is not None:
+            try:
+                # P4 was trained on raw text: body_raw (set only when TRIAGE_CLEAN_REQUEST_BODY
+                # cleans body_clean) wins; otherwise body_clean already is the raw body.
+                priority_body = str(issue.get("body_raw", body))
+                priority_pred = self.priority_model.predict(title, priority_body)
+            except Exception as e:
+                logger.warning("Priority model failed, LLM priority stands: %s", e)
+            else:
+                prompt_extra["priority_label"] = priority_pred.label
+                prompt_extra["priority_proba"] = priority_pred.proba
+        evidence_numbers: list[int] | None = None
+        if self.resolution_evidence is not None:
+            # As-of filter: only evidence dated strictly before the query's creation. In production
+            # the request's created_at defaults to now (api/app.py), so this is a no-op there
+            # (every indexed neighbour's evidence already exists); in eval/replay it is the eval
+            # row's created_at, which closes the leak of post-query fixes/comments into the prompt.
+            as_of = issue.get("created_at")
+            if as_of is None or pd.isna(as_of):  # no creation time: treat the query as "now"
+                as_of = pd.Timestamp.now(tz="UTC")
+            evidence_block, evidence_numbers = self.resolution_evidence.block_for(
+                similar_raw, as_of
+            )
+            if evidence_block:
+                prompt_extra["evidence_block"] = evidence_block
+
         prompt = build_triage_prompt(
             issue_title=title,
             issue_body=body,
@@ -1140,8 +1356,9 @@ class TriageAssistant:
             resolution_confidence_pct=resolution_conf_pct if _include_bucket else None,
             resolution_point_source=point_source,
             interval_calibrated=conformal_applied,
+            **prompt_extra,
         )
-        return {
+        signals = {
             "prompt": prompt,
             "classifier_top3": classifier_top3,
             "similar_raw": similar_raw,
@@ -1153,6 +1370,8 @@ class TriageAssistant:
             "resolution_interval_basis": interval_basis,
             "resolution_point_clamped": point_clamped,
             "resolution_interval_conformal_applied": conformal_applied,
+            "resolution_emb_nonzero": emb_nonzero,
+            "resolution_emb_columns": emb_columns,
             "raw_lo_days": raw_lo_days,
             "raw_hi_days": raw_hi_days,
             "model_point_days": model_point_days,
@@ -1170,6 +1389,13 @@ class TriageAssistant:
             "_include_bucket": _include_bucket,
             "_number": issue.get("number", "?"),
         }
+        if self.priority_model is not None:  # key absent when off: signals stay unchanged
+            signals["priority_model"] = priority_pred  # None when the model errored at serve time
+        if prompt_extra:  # absent when both flags are off (or nothing to say): signals unchanged
+            signals["_prompt_extra"] = prompt_extra
+        if evidence_numbers is not None:  # present whenever flag 2 is active, even if empty
+            signals["resolution_evidence_neighbours"] = evidence_numbers
+        return signals
 
     # ------------------------------------------------------------------
     # LLM call + parsing
@@ -1282,6 +1508,7 @@ class TriageAssistant:
                         signals["resolution_conf_pct"] if signals["_include_bucket"] else None
                     ),
                     max_body_chars=max_body_chars,
+                    **signals.get("_prompt_extra", {}),
                 )
                 messages[-1] = {"role": "user", "content": shorter_prompt}
                 estimated_prompt_tokens = _estimate_prompt_tokens(messages)
@@ -1553,6 +1780,7 @@ class TriageAssistant:
             if include_similar_issues
             else []
         )
+        pm = signals.get("priority_model")
         if reason is None:
             priority_rationale = "LLM parse failure — priority defaulting to medium."
             triage_summary = (
@@ -1574,8 +1802,13 @@ class TriageAssistant:
             expected_resolution_upper_days=float(signals.get("hi_days", 30.0)),
             resolution_bucket=signals.get("resolution_bucket", "days"),
             resolution_confidence_pct=float(signals.get("resolution_conf_pct", 33.0)),
-            priority_guess="medium",
-            priority_rationale=priority_rationale,
+            priority_guess="medium" if pm is None else pm.label,
+            priority_rationale=(
+                priority_rationale
+                if pm is None
+                else f"{reason or 'LLM parse failure'} — "
+                + model_rationale(pm.label, pm.proba, pm.label)
+            ),
             suggested_assignee_class="unknown",
             suggested_next_steps=["Manual triage required — LLM response parsing failed."],
             triage_summary=triage_summary,
@@ -1649,6 +1882,11 @@ class TriageAssistant:
                     }
                 usage["finish_reason"] = finish_reason
                 usage["structured_output"] = self.use_structured_output
+                # Groq's automatic prompt cache: how many of prompt_tokens were served from it.
+                # None when the field is absent (older SDK/model), so "not reported" stays
+                # distinguishable from a measured 0. Stored with the cassette entry (usage is
+                # cached verbatim) and surfaced as groq_tokens_cached in the request metadata.
+                usage["cached_tokens"] = _cached_prompt_tokens(resp.usage)
                 if finish_reason == "length":
                     raise TruncatedCompletionError(
                         completion_tokens=completion_tokens,

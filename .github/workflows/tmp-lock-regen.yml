@@ -1,0 +1,32 @@
+# TEMPORARY: removed in the next commit on this branch. Runs the requirements.lock
+# header's documented pip-compile in python:3.11-slim (Docker is not available on the
+# workstation), scoped to filelock exactly as 1dac7f6 did, and uploads the result.
+name: tmp-lock-regen
+on:
+  push:
+    branches: [fix/filelock-4.3-lock]
+    paths: [.github/workflows/tmp-lock-regen.yml]
+permissions:
+  contents: read
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    container: python:3.11-slim
+    steps:
+      - uses: actions/checkout@v4
+      - name: pip-compile (scoped --upgrade-package filelock>=4.3.0)
+        run: |
+          python -m pip install --quiet pip-tools
+          pip-compile --version
+          awk 'NR==1,/^[^#]/{ if ($0 ~ /^#/ || $0 == "") print; else exit }' requirements.lock > header.txt
+          cp requirements.lock before.lock
+          pip-compile requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu \
+            --output-file=requirements.lock --no-header --no-annotate \
+            --upgrade-package 'filelock>=4.3.0'
+          { cat header.txt; cat requirements.lock; } > out.lock
+          mkdir -p out && cp out.lock out/requirements.lock
+          diff before.lock out/requirements.lock || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-lock
+          path: out/requirements.lock

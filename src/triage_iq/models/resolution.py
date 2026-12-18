@@ -268,8 +268,8 @@ def engineer_features(
 
             # Update for future rows
             author_prior_count[author] = count + 1
-            if pd.notna(res_hrs) and state == "closed":
-                author_prior_resolutions.setdefault(author, []).append(float(res_hrs))
+            if res_hrs is not None and pd.notna(res_hrs) and state == "closed":
+                author_prior_resolutions.setdefault(author, []).append(res_hrs)
 
         feats["author_prior_count"] = df["number"].map(author_count_at).fillna(0)
         feats["is_first_author"] = (feats["author_prior_count"] == 0).astype(int)

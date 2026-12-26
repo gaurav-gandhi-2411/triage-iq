@@ -1,0 +1,19 @@
+pip-audit 2.10.1 -r requirements.lock (new lock) --skip-editable, dependency resolution on, Linux
+
+== no ignores ==
+Found 1 known vulnerability in 1 package
+Name     Version ID             Fix Versions
+-------- ------- -------------- ------------
+lightgbm 4.7.0   CVE-2026-92786
+
+Name  Skip Reason
+----- -------------------------------------------------------------------------
+torch Dependency not found on PyPI and could not be audited: torch (2.15.0+cpu)
+no-ignore audit exit=1
+
+== ci.yml command (all --ignore-vuln flags) ==
+No known vulnerabilities found, 1 ignored
+Name  Skip Reason
+----- -------------------------------------------------------------------------
+torch Dependency not found on PyPI and could not be audited: torch (2.15.0+cpu)
+ci audit exit=0

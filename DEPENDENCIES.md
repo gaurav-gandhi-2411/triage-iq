@@ -4,6 +4,9 @@
 
 ### CVE-2026-1839 — transformers 4.x `Trainer._load_rng_state()` unsafe deserialization
 
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
+> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+
 - **Suppressed since:** 2026-05-06
 - **CVSS:** 7.8 HIGH (NVD) / 6.5 MEDIUM (CNA)
 - **NVD link:** https://nvd.nist.gov/vuln/detail/CVE-2026-1839
@@ -34,6 +37,9 @@ compatibility for `SentenceTransformer.encode()` and `BAAI/bge-base-en-v1.5`.
 
 ### PYSEC-2025-217 — transformers X-CLIP checkpoint conversion deserialization RCE
 
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
+> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+
 - **Suppressed since:** 2026-07-10
 - **Affected package:** `transformers==4.57.6`
 - **Fix version:** none published for the 4.x line (same constraint as CVE-2026-1839 below)
@@ -51,6 +57,12 @@ conversion utilities anywhere in the pipeline. No reachable surface.
 `sentence-transformers`/`transformers` major-version refresh.
 
 ### CVE-2026-4372 — transformers config injection RCE via `_attn_implementation_internal`
+
+> **SUPERSEDED 2026-12-26.** The reasoning below no longer holds in one respect: **`kernels` IS
+> now installed.** `transformers 5.27.1` requires it and imports it at model load (VERIFIED). The
+> reason this is safe is now the version alone: the lock pins `transformers 5.27.1`, past the fix
+> in 5.3.0. The `--ignore-vuln` line is still in `ci.yml` but matched nothing in the audit of the
+> new lock (VERIFIED). The `ci.yml` comment saying `kernels` is not installed is also stale.
 
 - **Suppressed since:** 2026-07-10
 - **CVSS:** Critical (unauthenticated RCE, widely reported)
@@ -95,6 +107,9 @@ TorchScript-based model export/optimization (it does not today).
 
 ### PYSEC-2026-2290 — transformers LightGlue model-loading path RCE via `trust_remote_code` override
 
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
+> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+
 - **Suppressed since:** 2026-07-16
 - **Affected package:** `transformers==4.57.6`
 - **Fix version:** none published for the 4.x line (same constraint as the other open
@@ -118,6 +133,9 @@ transformers findings (`transformers>=5.x` requires `sentence-transformers>=5.x`
 same future major-version dependency refresh.
 
 ### CVE-2026-9856 — transformers `save_pretrained()` path traversal via `chat_template` keys
+
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
+> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
 
 - **Suppressed since:** 2026-09-05
 - **Affected package:** `transformers==4.57.6`
@@ -258,6 +276,10 @@ cleared by a scoped `--upgrade-package` regen. Not done in this change.)
 
 ### PYSEC-2026-4164 — sentence-transformers local model loading bypasses `trust_remote_code`
 
+> **SUPERSEDED 2026-12-26.** The lock now pins `sentence-transformers 6.3.0` (fix was 5.6.0). The
+> `--ignore-vuln` line is still in `ci.yml` but matched nothing in the audit of the new lock
+> (VERIFIED). Kept as history.
+
 - **Suppressed since:** 2026-10-05 (published 2026-10-01; surfaced by pip-audit on PR #137,
   whose diff touches neither `requirements.lock` nor `ci.yml`: main fails identically)
 - **Affected package:** `sentence-transformers==2.7.0` (`requirements.lock`)
@@ -288,6 +310,9 @@ see "Version floors realigned" below). The suppression drops with it.
 
 ### PYSEC-2026-4174 — transformers downloads custom generation code before trust consent
 
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
+> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+
 - **Suppressed since:** 2026-10-05 (published 2026-10-01; same provenance as above)
 - **Affected package:** `transformers==4.57.6` (`requirements.lock`)
 - **Fix version:** none published for the 4.x line at the time of writing (CI's pip-audit
@@ -308,6 +333,62 @@ hardcoded and trusted (for example a local text-generation fallback for when Gro
 
 **Revisit trigger:** a published fix version for the installed major, or the transformers 4→5
 refresh that accompanies the sentence-transformers upgrade.
+
+### CVE-2026-92786 — lightgbm text-model parser: unvalidated node values
+
+- **Suppressed since:** 2026-12-26
+- **Expires:** 2027-02-20 (nothing enforces the date automatically)
+- **Tracking issue:** #411
+- **GHSA:** GHSA-fhjh-xqqj-cjf5 (high); upstream lightgbm-org/LightGBM#7357, open
+- **Affected package:** `lightgbm<=4.7.0`; `requirements.lock` pins `4.7.0`
+- **Fix version:** none. 4.7.0 is the latest release on PyPI (VERIFIED 2026-12-26)
+- **Scoped regen:** `pip-compile ... --upgrade-package lightgbm` exits 0 and moves no pin (VERIFIED)
+
+**The vulnerable code runs in production.** Do not read this suppression as "we do not use
+SHAP". The advisory text describes the out-of-bounds **write**, which needs
+`predict(pred_contrib=True)`. The upstream issue says the same missing validation also gives an
+out-of-bounds **read** in ordinary `predict()` through `split_feature`, and this service calls
+`predict()` on every request. The vulnerable parser runs at startup. What an attacker needs is
+control of the model text.
+
+**Load path** (VERIFIED by runtime trace, 8 Boosters from 2 files):
+`api/loader.py:197` `_load_predictor` -> `models/resolution.py:555` `joblib.load` of
+`resolution_predictor_{microsoft_vscode,kubernetes_kubernetes}.pkl` -> pickle ->
+`Booster.__setstate__` (`lightgbm/basic.py:3857-3869`, 4.7.0) ->
+`LGBM_BoosterLoadModelFromString`.
+
+**Request path** (VERIFIED by reading the code):
+- `POST /triage` takes five fields (`api/schemas.py:11-19`): `repo`, `title` (max 512), `body`
+  (max 32,000), `issue_number`, `created_at`. There is no file or model upload route: the app's
+  routes are `/triage`, `/health`, `/metrics`, `/eval/summary`, `/` and the FastAPI docs routes.
+- `repo` is a two-value `Literal` (`schemas.py:8`). `store.get` (`app.py:317`) selects a bundle
+  loaded at startup, whose file name comes from the fixed `_REPO_SLUGS` table
+  (`loader.py:32`, `:446`). No request value forms a path or model text.
+- `title`, `body`, `issue_number` and `created_at` (`app.py:322-325`) go through
+  `engineer_features` (`models/triage.py:1266`, `models/resolution.py:169`) into a numeric
+  feature matrix (lengths, date parts, author counts, PCA of the text embedding). That matrix
+  reaches `predict` at `resolution.py:425`, `:435-436` and `:509`. Request data changes feature
+  **values** only, not the model's `split_feature` indices or tree structure.
+- `pred_contrib` is never passed (VERIFIED: runtime trace of 7 `predict` calls; a whole-word
+  search for `pred_contrib` and `shap` in `src/`, `scripts/`, `eval/` finds nothing).
+
+**Where the model files come from:** GCS. `deploy.yml` runs `scripts/verify_model_manifest.py`
+before the download and build steps; it compares each object's SHA-256 with the committed
+`data/models/MANIFEST.sha256` and exits 1 on a mismatch, which fails the job (the step has no
+`continue-on-error`, and the build step has no `if: always()`) (VERIFIED by reading; a failing
+run was not exercised). The files are downloaded again by the next step, so the check is not on
+the exact bytes baked. The runtime check (`loader.py:460`) only logs a warning.
+
+**Residual risk:** someone able to replace those pickles could already run code through pickle
+itself, so this CVE adds nothing to that (BELIEVED; follows from how pickle works, not tested).
+
+**Would become reachable by an outside party if:** (a) a LightGBM model, pickled or text, is
+accepted from a request, a user upload or a third-party source; (b) request data can choose which
+model file is loaded; (c) a model is taken from a bucket or repository that people outside this
+project can write to. `pred_contrib=True` on such a model would add the out-of-bounds write.
+
+**Revisit trigger:** a LightGBM release that validates the parsed values (scoped regen, compare
+predictions, drop the ignore), or 2027-02-20, whichever comes first.
 
 ## Version floors realigned to the shipped lock (2026-10-05)
 
@@ -341,6 +422,9 @@ fresh no-upgrade regen. Verified to fail when `groq>=1.6.0` is re-introduced.
   (built with the currently shipped embedder), cassette invalidation, and a fresh
   baseline per the baseline-promotion rules. Clears PYSEC-2026-4164, 4174 and the older
   transformers suppressions.
+  *(Done 2026-12-26, see the CVE-2026-145808 entry at the end of this file. Retrieval was compared
+  by parity with the served indexes instead of a new recall@k run; the cassette replay gate was
+  not run locally.)*
 - **groq 1.2→1.7.** groq is the live LLM client, so the upgrade can change request/response
   handling (structured output, retries, error types) in production; it needs a cassette
   re-record or replay check, the eval regression gate, and a staged deploy.
@@ -360,3 +444,83 @@ same scoped regen: `multidict 6.7.1 -> 6.9.1`, `fsspec 2026.2.0 -> 2026.6.0`. Ne
 imported by repo code (transitive: multidict via aiohttp, fsspec via `datasets`/huggingface-hub).
 The whole regen touched exactly four pins (multidict, fsspec, datasets, anyio): no
 sentence-transformers, groq or transformers movement.
+
+### CVE-2026-145808 — transformers `serve` model-pin bypass (fixed by upgrade, 2026-12-26)
+
+- **GHSA:** GHSA-p9cj-vqc4-6qf6 (high)
+- **Affected:** `transformers<5.25.0`. **Fixed:** `5.25.0`. The lock had `4.57.6`.
+- **Outcome:** upgraded to `transformers 5.27.1`; not suppressed.
+
+**Scoped lock regens** (Linux, the lock header's command; all VERIFIED):
+
+| Regen | Result |
+|---|---|
+| `--upgrade-package transformers==5.25.0`, `requirements.txt` unchanged | fails: `sentence-transformers 2.7.0` requires `transformers>=4.34.0,<5.0.0` |
+| `transformers>=5.25.0` + `sentence-transformers`, its `<3.0` cap lifted | fails: `datasets 5.0.1` requires `huggingface-hub<2.0`, `transformers>=5.25` requires `>=2.4.0` |
+| as above, also freeing `huggingface-hub` and `tokenizers` | fails on the same conflict |
+| as above, also freeing `datasets`, `safetensors`, `hf-xet`, `click` | resolves; this is the committed lock |
+
+`requirements.txt` floors are now `transformers>=5.25.0,<6.0` and
+`sentence-transformers>=6.3.0,<7.0`. A no-upgrade regen of the new lock changes no
+non-comment line (VERIFIED, 82 lines).
+
+**Pins that moved:**
+
+- Changed: `click` 8.3.3 -> 8.5.1, `datasets` 5.0.1 -> 5.2.0, `hf-xet` 1.5.1 -> 1.8.2,
+  `huggingface-hub` 0.36.2 -> 2.8.0, `safetensors` 0.7.0 -> 0.8.0, `sentence-transformers`
+  2.7.0 -> 6.3.0, `tokenizers` 0.22.2 -> 0.23.3, `transformers` 4.57.6 -> 5.27.1,
+  `fsspec[http]` -> `fsspec` (same version)
+- Added: `httpcore2`, `httpx2`, `kernels` 0.19.3, `markdown-it-py`, `mdurl`, `pygments`, `rich`,
+  `shellingham`, `tomlkit`, `truststore`, `typer`
+- Removed: `aiohappyeyeballs`, `aiohttp`, `aiosignal`, `attrs`, `frozenlist`, `multidict`,
+  `pillow`, `propcache`, `yarl`
+
+**What was checked** (evidence in `reports/dependency_upgrade_2026-12-26/`; Windows, CPU torch,
+unless stated):
+
+- Tests (VERIFIED): 1360 passed, 3 skipped, 0 failed, the same counts as on the old lock.
+- Retrieval parity against the served indexes (VERIFIED). Criterion, fixed before the run:
+  corpus strings and token ids identical for 100% of the sample, max absolute embedding
+  difference <= 1e-4, top-10 id lists identical except swaps between scores within 1e-5.
+  Sample: 100 issues per repo (20 longest bodies, 80 at seed 42). Result: 0 string mismatches
+  (200), 0 token id mismatches, max embedding difference 0.0, top-10 identical 300 of 300 across
+  the three indexes. Old-lock embeddings differ from the stored index vectors by under 5e-07.
+- Model load (VERIFIED): classifiers, predictors and indexes load through `ModelStore.load_all`.
+  A fresh download into an empty `HF_HOME`, as `Dockerfile.prod` does, then loads with
+  `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` and gives identical embeddings.
+- Offline code (VERIFIED, import check only): all 12 names that `scripts/`, `eval/` and
+  `kaggle/kernels` take from `transformers` and `sentence_transformers` still resolve. The
+  scripts were not run, so changed arguments or behaviour would not show.
+- Not checked: a Docker build, tests or parity on Linux, the eval-gate cassette replay.
+- One type-only change was needed for mypy: `sentence-transformers 6` types `max_seq_length` as
+  `int | None` (`models/similar_issues.py`, `cast`).
+- `transformers 5.25+` requires Python 3.11 or later (from the resolver output); CI and the image
+  use 3.11, `pyproject.toml` still says `>=3.10`.
+
+**Reachability before the upgrade:** the flaw is in the `serve` command's `/load_model` and
+`/v1/audio/transcriptions` handlers, which do not enforce `force_model`. `4.57.6` has no
+`/load_model` route, but it does have `force_model` and the transcription route
+(`transformers/commands/serving.py`) (VERIFIED). That code starts only from the
+`transformers serve` command line; production runs `uvicorn triage_iq.api.app:app`
+(`docker/Dockerfile.prod`), and the serve module was never imported in a runtime trace of model
+load and prediction (VERIFIED). No request field can start it.
+
+### CVE-2026-137940 — Pillow `ImageMath` integer divide/modulo crash (not suppressed)
+
+- **GHSA:** GHSA-rr9w-vmjp-9cg9 (medium)
+- **Affected:** `pillow<=13.0.0`. **Fix version:** none released; 13.0.0 is the latest on PyPI
+  (VERIFIED 2026-12-26).
+- **Scoped regen:** `--upgrade-package pillow` exits 0 and moves no pin (VERIFIED).
+- **Outcome:** `pillow` is no longer in the production lock, because `sentence-transformers 6.3.0`
+  does not require it (`2.7.0` was the only lock package that did). No ignore was added. The new
+  lock's audit does not report it, and a production-pins environment loads no `PIL` module
+  (VERIFIED).
+
+**Not covered:** `matplotlib` in `requirements-dev.txt` still installs Pillow in CI and on
+development machines. CI audits `requirements.lock` only.
+
+**Reachability before the upgrade** (VERIFIED by runtime trace on the old lock): `PIL.Image` was
+imported at model load (`sentence_transformers` -> `transformers` vision-availability check), but
+`PIL.ImageMath`, `PIL._imagingmath` and `PIL.TiffImagePlugin` were never imported, and
+`PIL.Image.open` was called 0 times. The API takes JSON strings only; an image link in an issue
+body is not fetched or decoded.

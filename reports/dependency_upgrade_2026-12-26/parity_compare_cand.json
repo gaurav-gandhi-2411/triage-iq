@@ -1,0 +1,384 @@
+{
+ "stack": "cand",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.27.1",
+  "sentence-transformers": "6.3.0",
+  "tokenizers": "0.23.3",
+  "huggingface-hub": "2.8.0",
+  "numpy": "2.4.4",
+  "faiss-cpu": "1.13.2",
+  "safetensors": "0.8.0"
+ },
+ "seconds": 434.9,
+ "docs": {
+  "microsoft_vscode": {
+   "n": 100,
+   "max_body_chars": 10000,
+   "n_at_512_tokens": 21,
+   "text_mismatches": 0,
+   "token_id_mismatches": 0,
+   "token_id_mismatches_on_base_strings": 0,
+   "embedding": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "embedding_of_base_strings": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   }
+  },
+  "kubernetes_kubernetes": {
+   "n": 100,
+   "max_body_chars": 10000,
+   "n_at_512_tokens": 21,
+   "text_mismatches": 0,
+   "token_id_mismatches": 0,
+   "token_id_mismatches_on_base_strings": 0,
+   "embedding": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "embedding_of_base_strings": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   }
+  }
+ },
+ "indexes": {
+  "vscode_bge": {
+   "n": 100,
+   "top10_exact": 100,
+   "top10_equivalent": 100,
+   "max_abs_rank_score_diff": 0.0,
+   "query_token_id_mismatches": 0,
+   "query_embedding": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "config_identical": false,
+   "config_base": {
+    "max_seq_length": 512,
+    "modules": [
+     {
+      "name": "0",
+      "class": "Transformer",
+      "config": {
+       "max_seq_length": "512",
+       "do_lower_case": "True"
+      }
+     },
+     {
+      "name": "1",
+      "class": "Pooling",
+      "config": {
+       "word_embedding_dimension": "768",
+       "pooling_mode_cls_token": "True",
+       "pooling_mode_mean_tokens": "False",
+       "pooling_mode_max_tokens": "False",
+       "pooling_mode_mean_sqrt_len_tokens": "False",
+       "pooling_mode_weightedmean_tokens": "False",
+       "pooling_mode_lasttoken": "False",
+       "include_prompt": "True"
+      }
+     },
+     {
+      "name": "2",
+      "class": "Normalize",
+      "config": {}
+     }
+    ],
+    "tokenizer_class": "BertTokenizerFast",
+    "do_lower_case": "True"
+   },
+   "config_cand": {
+    "max_seq_length": 512,
+    "modules": [
+     {
+      "name": "0",
+      "class": "Transformer",
+      "config": {
+       "transformer_task": "feature-extraction",
+       "modality_config": "{'text': {'method': 'forward', 'method_output_name': 'last_hidden_state'}}",
+       "module_output_name": "token_embeddings"
+      }
+     },
+     {
+      "name": "1",
+      "class": "Pooling",
+      "config": {
+       "embedding_dimension": "768",
+       "pooling_mode": "cls",
+       "include_prompt": "True"
+      }
+     },
+     {
+      "name": "2",
+      "class": "Normalize",
+      "config": {
+       "module_input_name": "sentence_embedding",
+       "module_output_name": "sentence_embedding"
+      }
+     }
+    ],
+    "tokenizer_class": "BertTokenizer",
+    "do_lower_case": "True"
+   }
+  },
+  "k8s_bge": {
+   "n": 100,
+   "top10_exact": 100,
+   "top10_equivalent": 100,
+   "max_abs_rank_score_diff": 0.0,
+   "query_token_id_mismatches": 0,
+   "query_embedding": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "config_identical": false,
+   "config_base": {
+    "max_seq_length": 512,
+    "modules": [
+     {
+      "name": "0",
+      "class": "Transformer",
+      "config": {
+       "max_seq_length": "512",
+       "do_lower_case": "True"
+      }
+     },
+     {
+      "name": "1",
+      "class": "Pooling",
+      "config": {
+       "word_embedding_dimension": "768",
+       "pooling_mode_cls_token": "True",
+       "pooling_mode_mean_tokens": "False",
+       "pooling_mode_max_tokens": "False",
+       "pooling_mode_mean_sqrt_len_tokens": "False",
+       "pooling_mode_weightedmean_tokens": "False",
+       "pooling_mode_lasttoken": "False",
+       "include_prompt": "True"
+      }
+     },
+     {
+      "name": "2",
+      "class": "Normalize",
+      "config": {}
+     }
+    ],
+    "tokenizer_class": "BertTokenizerFast",
+    "do_lower_case": "True"
+   },
+   "config_cand": {
+    "max_seq_length": 512,
+    "modules": [
+     {
+      "name": "0",
+      "class": "Transformer",
+      "config": {
+       "transformer_task": "feature-extraction",
+       "modality_config": "{'text': {'method': 'forward', 'method_output_name': 'last_hidden_state'}}",
+       "module_output_name": "token_embeddings"
+      }
+     },
+     {
+      "name": "1",
+      "class": "Pooling",
+      "config": {
+       "embedding_dimension": "768",
+       "pooling_mode": "cls",
+       "include_prompt": "True"
+      }
+     },
+     {
+      "name": "2",
+      "class": "Normalize",
+      "config": {
+       "module_input_name": "sentence_embedding",
+       "module_output_name": "sentence_embedding"
+      }
+     }
+    ],
+    "tokenizer_class": "BertTokenizer",
+    "do_lower_case": "True"
+   }
+  },
+  "k8s_bge_v2": {
+   "n": 100,
+   "top10_exact": 100,
+   "top10_equivalent": 100,
+   "max_abs_rank_score_diff": 0.0,
+   "query_token_id_mismatches": 0,
+   "query_embedding": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "config_identical": false,
+   "config_base": {
+    "max_seq_length": 512,
+    "modules": [
+     {
+      "name": "0",
+      "class": "Transformer",
+      "config": {
+       "max_seq_length": "512",
+       "do_lower_case": "True"
+      }
+     },
+     {
+      "name": "1",
+      "class": "Pooling",
+      "config": {
+       "word_embedding_dimension": "768",
+       "pooling_mode_cls_token": "True",
+       "pooling_mode_mean_tokens": "False",
+       "pooling_mode_max_tokens": "False",
+       "pooling_mode_mean_sqrt_len_tokens": "False",
+       "pooling_mode_weightedmean_tokens": "False",
+       "pooling_mode_lasttoken": "False",
+       "include_prompt": "True"
+      }
+     },
+     {
+      "name": "2",
+      "class": "Normalize",
+      "config": {}
+     }
+    ],
+    "tokenizer_class": "BertTokenizerFast",
+    "do_lower_case": "True"
+   },
+   "config_cand": {
+    "max_seq_length": 512,
+    "modules": [
+     {
+      "name": "0",
+      "class": "Transformer",
+      "config": {
+       "transformer_task": "feature-extraction",
+       "modality_config": "{'text': {'method': 'forward', 'method_output_name': 'last_hidden_state'}}",
+       "module_output_name": "token_embeddings"
+      }
+     },
+     {
+      "name": "1",
+      "class": "Pooling",
+      "config": {
+       "embedding_dimension": "768",
+       "pooling_mode": "cls",
+       "include_prompt": "True"
+      }
+     },
+     {
+      "name": "2",
+      "class": "Normalize",
+      "config": {
+       "module_input_name": "sentence_embedding",
+       "module_output_name": "sentence_embedding"
+      }
+     }
+    ],
+    "tokenizer_class": "BertTokenizer",
+    "do_lower_case": "True"
+   }
+  }
+ },
+ "noise_floor_base_vs_stored": {
+  "vscode_bge": {
+   "rows_in_index": 100,
+   "rows_with_identical_text": 100,
+   "index_own_texts_base_vs_stored": {
+    "rows": 100,
+    "max_abs_diff": 3.323657438158989e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "index_own_texts_cand_vs_stored": {
+    "rows": 100,
+    "max_abs_diff": 3.323657438158989e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "index_own_texts_cand_vs_base": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "all_rows": {
+    "rows": 100,
+    "max_abs_diff": 3.5390257835388184e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "identical_text_rows": {
+    "rows": 100,
+    "max_abs_diff": 3.5390257835388184e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "cand_identical_text_rows": {
+    "rows": 100,
+    "max_abs_diff": 3.5390257835388184e-07,
+    "min_cosine": 0.9999998807907104
+   }
+  },
+  "k8s_bge": {
+   "rows_in_index": 100,
+   "rows_with_identical_text": 100,
+   "index_own_texts_base_vs_stored": {
+    "rows": 100,
+    "max_abs_diff": 4.470348358154297e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "index_own_texts_cand_vs_stored": {
+    "rows": 100,
+    "max_abs_diff": 4.470348358154297e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "index_own_texts_cand_vs_base": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   },
+   "all_rows": {
+    "rows": 100,
+    "max_abs_diff": 3.427267074584961e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "identical_text_rows": {
+    "rows": 100,
+    "max_abs_diff": 3.427267074584961e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "cand_identical_text_rows": {
+    "rows": 100,
+    "max_abs_diff": 3.427267074584961e-07,
+    "min_cosine": 0.9999998807907104
+   }
+  },
+  "k8s_bge_v2": {
+   "rows_in_index": 0,
+   "rows_with_identical_text": 0,
+   "index_own_texts_base_vs_stored": {
+    "rows": 100,
+    "max_abs_diff": 3.473833203315735e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "index_own_texts_cand_vs_stored": {
+    "rows": 100,
+    "max_abs_diff": 3.473833203315735e-07,
+    "min_cosine": 0.9999998807907104
+   },
+   "index_own_texts_cand_vs_base": {
+    "rows": 100,
+    "max_abs_diff": 0.0,
+    "min_cosine": 1.0
+   }
+  }
+ },
+ "parity_pass": true
+}

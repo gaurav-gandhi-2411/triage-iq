@@ -1,0 +1,317 @@
+{
+ "base": {
+  "before_import": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": false,
+   "kernels": false
+  },
+  "after_import_app": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "after_load": {
+   "PIL": true,
+   "PIL.Image": true,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "after_predict": {
+   "PIL": true,
+   "PIL.Image": true,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "call_counts": {
+   "joblib.load": 7,
+   "Booster.__setstate__": 8,
+   "Booster.predict": 7
+  },
+  "pil_modules": [
+   "PIL",
+   "PIL.ExifTags",
+   "PIL.GimpGradientFile",
+   "PIL.GimpPaletteFile",
+   "PIL.Image",
+   "PIL.ImageColor",
+   "PIL.ImageMode",
+   "PIL.ImageOps",
+   "PIL.ImagePalette",
+   "PIL.PaletteFile",
+   "PIL.TiffTags",
+   "PIL._binary",
+   "PIL._deprecate",
+   "PIL._imaging",
+   "PIL._util",
+   "PIL._version"
+  ],
+  "transformers_serving_modules": []
+ },
+ "base_wrapil": {
+  "before_import": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": false,
+   "kernels": false
+  },
+  "after_import_app": {
+   "PIL": true,
+   "PIL.Image": true,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "after_load": {
+   "PIL": true,
+   "PIL.Image": true,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "after_predict": {
+   "PIL": true,
+   "PIL.Image": true,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "call_counts": {
+   "joblib.load": 7,
+   "Booster.__setstate__": 8,
+   "Booster.predict": 7
+  },
+  "pil_modules": [
+   "PIL",
+   "PIL.ExifTags",
+   "PIL.GimpGradientFile",
+   "PIL.GimpPaletteFile",
+   "PIL.Image",
+   "PIL.ImageColor",
+   "PIL.ImageMode",
+   "PIL.ImageOps",
+   "PIL.ImagePalette",
+   "PIL.PaletteFile",
+   "PIL.TiffTags",
+   "PIL._binary",
+   "PIL._deprecate",
+   "PIL._imaging",
+   "PIL._util",
+   "PIL._version"
+  ],
+  "transformers_serving_modules": []
+ },
+ "cand": {
+  "before_import": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": false,
+   "kernels": false
+  },
+  "after_import_app": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": false
+  },
+  "after_load": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": true
+  },
+  "after_predict": {
+   "PIL": false,
+   "PIL.Image": false,
+   "PIL.ImageMath": false,
+   "PIL._imagingmath": false,
+   "PIL.TiffImagePlugin": false,
+   "transformers.commands.serving": false,
+   "transformers.cli.serve": false,
+   "transformers.cli.serving": false,
+   "lightgbm": true,
+   "kernels": true
+  },
+  "call_counts": {
+   "joblib.load": 7,
+   "Booster.__setstate__": 8,
+   "Booster.predict": 7
+  },
+  "pil_modules": [],
+  "transformers_serving_modules": []
+ },
+ "routes": [
+  {
+   "path": "/openapi.json",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "params": {}
+  },
+  {
+   "path": "/docs",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "params": {}
+  },
+  {
+   "path": "/docs/oauth2-redirect",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "params": {}
+  },
+  {
+   "path": "/redoc",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "params": {}
+  },
+  {
+   "path": "/",
+   "methods": [
+    "GET"
+   ],
+   "params": {}
+  },
+  {
+   "path": "/metrics",
+   "methods": [
+    "GET"
+   ],
+   "params": {
+    "header_params": [
+     "authorization"
+    ]
+   }
+  },
+  {
+   "path": "/triage",
+   "methods": [
+    "POST"
+   ],
+   "params": {
+    "body_params": [
+     "body"
+    ]
+   }
+  },
+  {
+   "path": "/health",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "params": {
+    "query_params": [
+     "deps"
+    ]
+   }
+  },
+  {
+   "path": "/eval/summary",
+   "methods": [
+    "GET"
+   ],
+   "params": {}
+  }
+ ],
+ "base_pil_first_import_stack": {
+  "PIL": [
+   "triage_iq/api/loader.py:190 load_all",
+   "triage_iq/api/loader.py:410 _load_detector",
+   "triage_iq/models/similar_issues.py:22 <module>",
+   "sentence_transformers/__init__.py:3 <module>",
+   "sentence_transformers/datasets/__init__.py:1 <module>",
+   "sentence_transformers/datasets/DenoisingAutoEncoderDataset.py:5 <module>",
+   "transformers/__init__.py:27 <module>",
+   "transformers/dependency_versions_check.py:16 <module>",
+   "transformers/utils/__init__.py:37 <module>",
+   "transformers/utils/chat_template_utils.py:50 <module>",
+   "transformers/utils/import_utils.py:1420 is_vision_available"
+  ],
+  "PIL.Image": [
+   "triage_iq/api/loader.py:190 load_all",
+   "triage_iq/api/loader.py:410 _load_detector",
+   "triage_iq/models/similar_issues.py:22 <module>",
+   "sentence_transformers/__init__.py:3 <module>",
+   "sentence_transformers/datasets/__init__.py:1 <module>",
+   "sentence_transformers/datasets/DenoisingAutoEncoderDataset.py:5 <module>",
+   "transformers/__init__.py:27 <module>",
+   "transformers/dependency_versions_check.py:16 <module>",
+   "transformers/utils/__init__.py:37 <module>",
+   "transformers/utils/chat_template_utils.py:51 <module>"
+  ]
+ },
+ "notes": "base = old lock, cand = new lock; production TRIAGE_* flags; no LLM call; base_wrapil pre-imports PIL.Image so that open() is wrapped from the start"
+}

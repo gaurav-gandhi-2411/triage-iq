@@ -1,0 +1,21 @@
+pip-audit 2.10.1 -r requirements.lock (old lock, e6d9276) --no-deps --disable-pip, no ignores
+exit 1
+Name                  Version ID              Fix Versions
+--------------------- ------- --------------- ------------
+lightgbm              4.7.0   CVE-2026-92786
+pillow                13.0.0  CVE-2026-137940
+sentence-transformers 2.7.0   PYSEC-2026-4164 5.6.0
+transformers          4.57.6  PYSEC-2025-217
+transformers          4.57.6  PYSEC-2026-2288 5.0.0rc3
+transformers          4.57.6  PYSEC-2026-2289 5.3.0
+transformers          4.57.6  PYSEC-2026-2290
+transformers          4.57.6  PYSEC-2026-2288 5.0.0
+transformers          4.57.6  PYSEC-2026-2289 5.3.0
+transformers          4.57.6  PYSEC-2026-2290 5.5.0
+transformers          4.57.6  PYSEC-2026-3929 5.10.0
+transformers          4.57.6  PYSEC-2026-4174
+transformers          4.57.6  CVE-2026-145808 5.25.0
+
+Name  Skip Reason
+----- -------------------------------------------------------------------------
+torch Dependency not found on PyPI and could not be audited: torch (2.15.0+cpu)

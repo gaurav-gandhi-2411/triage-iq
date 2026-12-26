@@ -334,6 +334,62 @@ hardcoded and trusted (for example a local text-generation fallback for when Gro
 **Revisit trigger:** a published fix version for the installed major, or the transformers 4→5
 refresh that accompanies the sentence-transformers upgrade.
 
+### CVE-2026-92786 — lightgbm text-model parser: unvalidated node values
+
+- **Suppressed since:** 2026-12-26
+- **Expires:** 2027-02-20 (nothing enforces the date automatically)
+- **Tracking issue:** #411
+- **GHSA:** GHSA-fhjh-xqqj-cjf5 (high); upstream lightgbm-org/LightGBM#7357, open
+- **Affected package:** `lightgbm<=4.7.0`; `requirements.lock` pins `4.7.0`
+- **Fix version:** none. 4.7.0 is the latest release on PyPI (VERIFIED 2026-12-26)
+- **Scoped regen:** `pip-compile ... --upgrade-package lightgbm` exits 0 and moves no pin (VERIFIED)
+
+**The vulnerable code runs in production.** Do not read this suppression as "we do not use
+SHAP". The advisory text describes the out-of-bounds **write**, which needs
+`predict(pred_contrib=True)`. The upstream issue says the same missing validation also gives an
+out-of-bounds **read** in ordinary `predict()` through `split_feature`, and this service calls
+`predict()` on every request. The vulnerable parser runs at startup. What an attacker needs is
+control of the model text.
+
+**Load path** (VERIFIED by runtime trace, 8 Boosters from 2 files):
+`api/loader.py:197` `_load_predictor` -> `models/resolution.py:555` `joblib.load` of
+`resolution_predictor_{microsoft_vscode,kubernetes_kubernetes}.pkl` -> pickle ->
+`Booster.__setstate__` (`lightgbm/basic.py:3857-3869`, 4.7.0) ->
+`LGBM_BoosterLoadModelFromString`.
+
+**Request path** (VERIFIED by reading the code):
+- `POST /triage` takes five fields (`api/schemas.py:11-19`): `repo`, `title` (max 512), `body`
+  (max 32,000), `issue_number`, `created_at`. There is no file or model upload route: the app's
+  routes are `/triage`, `/health`, `/metrics`, `/eval/summary`, `/` and the FastAPI docs routes.
+- `repo` is a two-value `Literal` (`schemas.py:8`). `store.get` (`app.py:317`) selects a bundle
+  loaded at startup, whose file name comes from the fixed `_REPO_SLUGS` table
+  (`loader.py:32`, `:446`). No request value forms a path or model text.
+- `title`, `body`, `issue_number` and `created_at` (`app.py:322-325`) go through
+  `engineer_features` (`models/triage.py:1266`, `models/resolution.py:169`) into a numeric
+  feature matrix (lengths, date parts, author counts, PCA of the text embedding). That matrix
+  reaches `predict` at `resolution.py:425`, `:435-436` and `:509`. Request data changes feature
+  **values** only, not the model's `split_feature` indices or tree structure.
+- `pred_contrib` is never passed (VERIFIED: runtime trace of 7 `predict` calls; a whole-word
+  search for `pred_contrib` and `shap` in `src/`, `scripts/`, `eval/` finds nothing).
+
+**Where the model files come from:** GCS. `deploy.yml` runs `scripts/verify_model_manifest.py`
+before the download and build steps; it compares each object's SHA-256 with the committed
+`data/models/MANIFEST.sha256` and exits 1 on a mismatch, which fails the job (the step has no
+`continue-on-error`, and the build step has no `if: always()`) (VERIFIED by reading; a failing
+run was not exercised). The files are downloaded again by the next step, so the check is not on
+the exact bytes baked. The runtime check (`loader.py:460`) only logs a warning.
+
+**Residual risk:** someone able to replace those pickles could already run code through pickle
+itself, so this CVE adds nothing to that (BELIEVED; follows from how pickle works, not tested).
+
+**Would become reachable by an outside party if:** (a) a LightGBM model, pickled or text, is
+accepted from a request, a user upload or a third-party source; (b) request data can choose which
+model file is loaded; (c) a model is taken from a bucket or repository that people outside this
+project can write to. `pred_contrib=True` on such a model would add the out-of-bounds write.
+
+**Revisit trigger:** a LightGBM release that validates the parsed values (scoped regen, compare
+predictions, drop the ignore), or 2027-02-20, whichever comes first.
+
 ## Version floors realigned to the shipped lock (2026-10-05)
 
 Two floors in `requirements.txt` had been raised past what `requirements.lock` (and therefore

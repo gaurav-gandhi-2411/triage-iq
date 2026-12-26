@@ -118,6 +118,7 @@ jobs:
           # planned dependency refresh is scheduled (not bundled into an unrelated PR) —
           # see DEPENDENCIES.md for each entry's specific revisit trigger.
           pip-audit -r requirements.lock --skip-editable \
+            --ignore-vuln CVE-2026-92786 \
             --ignore-vuln CVE-2026-1839 \
             --ignore-vuln PYSEC-2025-217 \
             --ignore-vuln CVE-2026-4372 \

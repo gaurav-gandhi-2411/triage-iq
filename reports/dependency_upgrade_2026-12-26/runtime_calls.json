@@ -1,0 +1,442 @@
+{
+ "note": "Old lock. PIL.Image pre-imported so PIL.Image.open could be wrapped before any call. One issue text per repo through ModelStore.load_all and the assistant's signal collection.",
+ "pil_open_wrapped": true,
+ "pil_image_open_calls": 0,
+ "call_counts": {
+  "joblib.load": 7,
+  "Booster.__setstate__": 8,
+  "Booster.predict": 7
+ },
+ "calls": [
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib",
+   "stack_tail": [
+    "triage_iq/api/loader.py:186 load_all",
+    "triage_iq/models/component_classifier.py:364 load_family_v2_classifier"
+   ]
+  },
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "meta.pkl",
+   "stack_tail": [
+    "triage_iq/api/loader.py:190 load_all",
+    "triage_iq/api/loader.py:432 _load_detector",
+    "triage_iq/models/similar_issues.py:412 load"
+   ]
+  },
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "resolution_predictor_microsoft_vscode.pkl",
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "component_classifier_kubernetes_kubernetes.pkl",
+   "stack_tail": [
+    "triage_iq/api/loader.py:188 load_all",
+    "triage_iq/models/component_classifier.py:272 load_classifier"
+   ]
+  },
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "component_classifier_kubernetes_kubernetes.pkl",
+   "stack_tail": [
+    "triage_iq/api/loader.py:188 load_all",
+    "triage_iq/models/component_classifier.py:274 load_classifier",
+    "triage_iq/models/component_classifier.py:245 load"
+   ]
+  },
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "meta.pkl",
+   "stack_tail": [
+    "triage_iq/api/loader.py:190 load_all",
+    "triage_iq/api/loader.py:414 _load_detector",
+    "triage_iq/models/similar_issues.py:412 load"
+   ]
+  },
+  {
+   "call": "joblib.load",
+   "kwargs": [],
+   "target": "resolution_predictor_kubernetes_kubernetes.pkl",
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.__setstate__",
+   "kwargs": [],
+   "state_keys": [
+    "_Booster__higher_better_inner_eval",
+    "_Booster__init_predictor",
+    "_Booster__inner_predict_buffer",
+    "_Booster__is_predicted_cur_iter",
+    "_Booster__name_inner_eval",
+    "_Booster__need_reload_eval_info",
+    "_Booster__num_class",
+    "_Booster__num_dataset",
+    "_Booster__num_inner_eval",
+    "_Booster__set_objective_to_none",
+    "_handle",
+    "_network",
+    "_train_data_name",
+    "best_iteration",
+    "best_score",
+    "name_valid_sets",
+    "pandas_categorical",
+    "params",
+    "train_set_version"
+   ],
+   "stack_tail": [
+    "triage_iq/api/loader.py:197 load_all",
+    "triage_iq/api/loader.py:448 _load_predictor",
+    "triage_iq/models/resolution.py:555 load",
+    "joblib/numpy_pickle.py:749 load",
+    "joblib/numpy_pickle.py:626 _unpickle",
+    "joblib/numpy_pickle.py:446 load_build"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1283 _collect_signals",
+    "triage_iq/models/resolution.py:425 predict"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1284 _collect_signals",
+    "triage_iq/models/resolution.py:435 predict_intervals"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1284 _collect_signals",
+    "triage_iq/models/resolution.py:436 predict_intervals"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1283 _collect_signals",
+    "triage_iq/models/resolution.py:425 predict"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1284 _collect_signals",
+    "triage_iq/models/resolution.py:435 predict_intervals"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1284 _collect_signals",
+    "triage_iq/models/resolution.py:436 predict_intervals"
+   ]
+  },
+  {
+   "call": "Booster.predict",
+   "kwargs": [],
+   "pred_contrib": "not passed",
+   "n_positional_after_self": 1,
+   "X_shape": [
+    1,
+    79
+   ],
+   "stack_tail": [
+    "triage_iq/models/triage.py:1290 _collect_signals",
+    "triage_iq/models/resolution.py:509 predict_bucket"
+   ]
+  }
+ ]
+}

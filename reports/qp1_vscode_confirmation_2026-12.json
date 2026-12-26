@@ -1,0 +1,558 @@
+{
+ "code_commit": "bd94c32f1fe3e39eaca00c2859c9f1fce28c5436",
+ "confirm_manifest_sha256": "42df3393094e3e2781c99eafaac2fcf6a78907f332c0d637f2cc07d016975219",
+ "confirmation": {
+  "alpha": 0.05,
+  "headline_coverage_primary_lower_bound_below_target": true,
+  "headline_population": "in_family_only",
+  "model": "tfidf_lr_family_only_v2",
+  "model_note": "Confirms the frozen OFFLINE model tfidf_lr_family_only_v2 (phase1/best_v2.joblib), NOT the served family_v2_2026-10-22 bundle.",
+  "notes": {
+   "all_labelled_bound": "all-labelled primary coverage is at most 372/987 by construction, because gold-other issues cannot be covered",
+   "all_labelled_primary_coverage_upper_bound": 0.3768996960486322,
+   "in_family_precision": "the in-family headline has n=372: Wilson half-width about 2.3 points at 0.95",
+   "in_family_wilson_half_width_at_target": 0.022725495497204373,
+   "minimum_n_rule": "the 500 rule counts labelled eligible issues (987), per ADR-0069 / ADR-0071",
+   "n_in_family": 372,
+   "n_labelled_eligible": 987
+  },
+  "populations": {
+   "all_labelled": {
+    "coverage_any_valid": {
+     "k": 427,
+     "n": 987,
+     "rate": 0.4326241134751773,
+     "wilson95": [
+      0.4020349708959486,
+      0.4637357032461141
+     ]
+    },
+    "coverage_any_valid_lower_bound_below_0.95": true,
+    "coverage_primary": {
+     "k": 357,
+     "n": 987,
+     "rate": 0.3617021276595745,
+     "wilson95": [
+      0.33231492468934354,
+      0.39216172223383783
+     ]
+    },
+    "coverage_primary_lower_bound_below_0.95": true,
+    "empty_set_rate": 0.0,
+    "n": 987,
+    "seed_sensitivity": {
+     "runs": [
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3932198571783037,
+       "seed": 42,
+       "set_size_mean": 6.8338399189463015,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3939375912970473,
+       "seed": 43,
+       "set_size_mean": 6.840932117527863,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.393213173293184,
+       "seed": 44,
+       "set_size_mean": 6.828774062816616,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3950639549694066,
+       "seed": 45,
+       "set_size_mean": 6.868287740628166,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3932165944220682,
+       "seed": 46,
+       "set_size_mean": 6.8338399189463015,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3942095116221755,
+       "seed": 47,
+       "set_size_mean": 6.857142857142857,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4316109422492401,
+       "coverage_primary": 0.3606889564336373,
+       "empty_set_rate": 0.0,
+       "qhat": 1.392150365627684,
+       "seed": 48,
+       "set_size_mean": 6.821681864235056,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.394716697177783,
+       "seed": 49,
+       "set_size_mean": 6.853090172239108,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3936035463865306,
+       "seed": 50,
+       "set_size_mean": 6.835866261398176,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4316109422492401,
+       "coverage_primary": 0.3606889564336373,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3919887401238495,
+       "seed": 51,
+       "set_size_mean": 6.818642350557244,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3938433336627758,
+       "seed": 52,
+       "set_size_mean": 6.848024316109423,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3945319286713156,
+       "seed": 53,
+       "set_size_mean": 6.857142857142857,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.393300926466095,
+       "seed": 54,
+       "set_size_mean": 6.840932117527863,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.392908457479869,
+       "seed": 55,
+       "set_size_mean": 6.826747720364741,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4316109422492401,
+       "coverage_primary": 0.3606889564336373,
+       "empty_set_rate": 0.0,
+       "qhat": 1.391058105812868,
+       "seed": 56,
+       "set_size_mean": 6.802431610942249,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3937469234041626,
+       "seed": 57,
+       "set_size_mean": 6.835866261398176,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3943734448307388,
+       "seed": 58,
+       "set_size_mean": 6.84903748733536,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3940825080037897,
+       "seed": 59,
+       "set_size_mean": 6.840932117527863,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.39307505172716,
+       "seed": 60,
+       "set_size_mean": 6.837892603850051,
+       "set_size_median": 7.0
+      },
+      {
+       "coverage_any_valid": 0.4326241134751773,
+       "coverage_primary": 0.3617021276595745,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3940809490666808,
+       "seed": 61,
+       "set_size_mean": 6.837892603850051,
+       "set_size_median": 7.0
+      }
+     ],
+     "summary": {
+      "coverage_any_valid": {
+       "max": 0.4326241134751773,
+       "mean": 0.4324721377912867,
+       "min": 0.4316109422492401
+      },
+      "coverage_primary": {
+       "max": 0.3617021276595745,
+       "mean": 0.36155015197568396,
+       "min": 0.3606889564336373
+      },
+      "empty_set_rate": {
+       "max": 0.0,
+       "mean": 0.0,
+       "min": 0.0
+      },
+      "qhat": {
+       "max": 1.3950639549694066,
+       "mean": 1.3935160830611744,
+       "min": 1.391058105812868
+      },
+      "set_size_mean": {
+       "max": 6.868287740628166,
+       "mean": 6.838449848024316,
+       "min": 6.802431610942249
+      },
+      "set_size_median": {
+       "max": 7.0,
+       "mean": 7.0,
+       "min": 7.0
+      }
+     }
+    },
+    "set_size_mean": 6.8338399189463015,
+    "set_size_mean_ci95": [
+     6.7304964539007095,
+     6.939209726443769
+    ],
+    "set_size_median": 7.0,
+    "set_size_median_ci95": [
+     7.0,
+     7.0
+    ]
+   },
+   "in_family_only": {
+    "coverage_any_valid": {
+     "k": 358,
+     "n": 372,
+     "rate": 0.9623655913978495,
+     "wilson95": [
+      0.9378271904685666,
+      0.9774520122593914
+     ]
+    },
+    "coverage_any_valid_lower_bound_below_0.95": true,
+    "coverage_primary": {
+     "k": 357,
+     "n": 372,
+     "rate": 0.9596774193548387,
+     "wilson95": [
+      0.9345434623400032,
+      0.97541434967442
+     ]
+    },
+    "coverage_primary_lower_bound_below_0.95": true,
+    "empty_set_rate": 0.0,
+    "n": 372,
+    "seed_sensitivity": {
+     "runs": [
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3932198571783037,
+       "seed": 42,
+       "set_size_mean": 6.360215053763441,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3939375912970473,
+       "seed": 43,
+       "set_size_mean": 6.362903225806452,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.393213173293184,
+       "seed": 44,
+       "set_size_mean": 6.349462365591398,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3950639549694066,
+       "seed": 45,
+       "set_size_mean": 6.381720430107527,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3932165944220682,
+       "seed": 46,
+       "set_size_mean": 6.352150537634409,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3942095116221755,
+       "seed": 47,
+       "set_size_mean": 6.379032258064516,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9596774193548387,
+       "coverage_primary": 0.956989247311828,
+       "empty_set_rate": 0.0,
+       "qhat": 1.392150365627684,
+       "seed": 48,
+       "set_size_mean": 6.352150537634409,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.394716697177783,
+       "seed": 49,
+       "set_size_mean": 6.373655913978495,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3936035463865306,
+       "seed": 50,
+       "set_size_mean": 6.35752688172043,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9596774193548387,
+       "coverage_primary": 0.956989247311828,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3919887401238495,
+       "seed": 51,
+       "set_size_mean": 6.336021505376344,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3938433336627758,
+       "seed": 52,
+       "set_size_mean": 6.373655913978495,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3945319286713156,
+       "seed": 53,
+       "set_size_mean": 6.376344086021505,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.393300926466095,
+       "seed": 54,
+       "set_size_mean": 6.365591397849462,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.392908457479869,
+       "seed": 55,
+       "set_size_mean": 6.346774193548387,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9596774193548387,
+       "coverage_primary": 0.956989247311828,
+       "empty_set_rate": 0.0,
+       "qhat": 1.391058105812868,
+       "seed": 56,
+       "set_size_mean": 6.327956989247312,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3937469234041626,
+       "seed": 57,
+       "set_size_mean": 6.35752688172043,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3943734448307388,
+       "seed": 58,
+       "set_size_mean": 6.376344086021505,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3940825080037897,
+       "seed": 59,
+       "set_size_mean": 6.370967741935484,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.39307505172716,
+       "seed": 60,
+       "set_size_mean": 6.354838709677419,
+       "set_size_median": 6.0
+      },
+      {
+       "coverage_any_valid": 0.9623655913978495,
+       "coverage_primary": 0.9596774193548387,
+       "empty_set_rate": 0.0,
+       "qhat": 1.3940809490666808,
+       "seed": 61,
+       "set_size_mean": 6.368279569892473,
+       "set_size_median": 6.0
+      }
+     ],
+     "summary": {
+      "coverage_any_valid": {
+       "max": 0.9623655913978495,
+       "mean": 0.9619623655913976,
+       "min": 0.9596774193548387
+      },
+      "coverage_primary": {
+       "max": 0.9596774193548387,
+       "mean": 0.9592741935483874,
+       "min": 0.956989247311828
+      },
+      "empty_set_rate": {
+       "max": 0.0,
+       "mean": 0.0,
+       "min": 0.0
+      },
+      "qhat": {
+       "max": 1.3950639549694066,
+       "mean": 1.3935160830611744,
+       "min": 1.391058105812868
+      },
+      "set_size_mean": {
+       "max": 6.381720430107527,
+       "mean": 6.361155913978495,
+       "min": 6.327956989247312
+      },
+      "set_size_median": {
+       "max": 6.0,
+       "mean": 6.0,
+       "min": 6.0
+      }
+     }
+    },
+    "set_size_mean": 6.360215053763441,
+    "set_size_mean_ci95": [
+     6.198857526881721,
+     6.516129032258065
+    ],
+    "set_size_median": 6.0,
+    "set_size_median_ci95": [
+     6.0,
+     6.0
+    ]
+   }
+  },
+  "qhat": 1.3932198571783037,
+  "seed": 42,
+  "spec": {
+   "k_reg": 1,
+   "lam": 0.1,
+   "name": "raps_l0.1_k1"
+  }
+ },
+ "design": "(2026-12-26, written before any confirmation score exists; ADR-0069\ndecisions 2-4, ADR-0071 with its alpha amendment). Nothing is re-fitted, re-selected or tuned here.\n * Frozen model: tfidf_lr_family_only_v2 = models/microsoft__vscode/phase1/best_v2.joblib. This is\n   the OFFLINE Phase 1 model, not the served family_v2_2026-10-22 bundle. The pickle holds no\n   vectoriser, so it is refit on the train split exactly as qp1_vscode_phase1.stage_test does and\n   must reproduce the saved validation probabilities (atol 1e-6).\n * Method: RAPS(lambda 0.1, k_reg 1), alpha 0.05, fixed uniform seed 42, calibrated on the full\n   in-family validation set, as stage_conformal_test.\n * Population: issues created strictly after the TEST split's last created_at, at least 30 days old\n   at evaluation time, >= 1 non-excluded label at final state, classifier_eligible by the\n   qp0_make_splits rule (train, validation and test are the earlier splits). Refused below 500.\n * Headline population: in-family issues (ADR-0071); all labelled issues are reported beside it.\n * Reported: coverage (primary and any-valid, Wilson 95%), mean and median set size, each with a\n   2,000-resample bootstrap CI (seed 42), empty-set rate, the same over 20 randomisation seeds\n   (42..61), and whether the coverage lower bound is below 0.95.\n\nStages: `prepare` builds the table and a hash manifest and prints counts only; `selfcheck` pushes\nthe already-published TEST split through the same scoring path and must reproduce the report\nexactly; `run` scores the confirmation set ONCE. `run` accepts only the pinned manifest and a\ncommitted copy of this script, and is refused if the output report holds a result or the per-issue\nparquet beside the manifest exists (a guard that does not depend on the checkout).\nThe raw scrape under <confirm-dir>/raw is made first with qp0_scrape_github.py (issues),\nqp0_scrape_timelines.py, qp0_derive_tables.py and qp0_scrape_dup_targets.py (--data-dir).",
+ "manifest": {
+  "counts": {
+   "aged": 3039,
+   "direct_timeline_missing": 0,
+   "eligible": 987,
+   "gold_other": 615,
+   "in_family": 372,
+   "labelled": 999,
+   "labelled_leak_excluded": 12
+  },
+  "evaluation_time": "2026-12-26T14:39:52+00:00",
+  "sha256": {
+   "classes": "ad672e73370b286fbe3bd210ea6545d3c3ced8ffed9d96f831a0db6ecd8cf8c9",
+   "model": "6f80a6358852e75eaf0726289d8567c2c36f53779c907a116fd5864431384fb2",
+   "table": "fd60bfbdf52990b8a2d852d6c6ec2ef0100be9d36be5dd4481bd900962763660",
+   "validation": "149de08614b05c9d3bb499c31f95d33f668fdcdb1e9293ff9b234315186f72e1"
+  },
+  "window": {
+   "created_after": "2026-10-22T21:00:02+00:00",
+   "created_at_max": "2026-11-26T14:28:58+00:00",
+   "created_at_min": "2026-10-22T21:42:42+00:00",
+   "created_at_or_before": "2026-11-26T14:39:52+00:00"
+  }
+ },
+ "per_issue": {
+  "path": "D:\\triageiq-data\\confirm_vscode_2026-12\\confirm\\per_issue.parquet",
+  "sha256": "384e50ee14415c6f0685a76e618f187aab66012580deb4cbba387f9d88679d53"
+ }
+}

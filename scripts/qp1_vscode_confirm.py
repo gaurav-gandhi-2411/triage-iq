@@ -12,13 +12,15 @@ decisions 2-4, ADR-0071 with its alpha amendment). Nothing is re-fitted, re-sele
    at evaluation time, >= 1 non-excluded label at final state, classifier_eligible by the
    qp0_make_splits rule (train, validation and test are the earlier splits). Refused below 500.
  * Headline population: in-family issues (ADR-0071); all labelled issues are reported beside it.
- * Reported: coverage (primary and any-valid, Wilson 95%), mean set size with a 2,000-resample
-   bootstrap CI (seed 42), median set size, empty-set rate, the same over 20 randomisation seeds
+ * Reported: coverage (primary and any-valid, Wilson 95%), mean and median set size, each with a
+   2,000-resample bootstrap CI (seed 42), empty-set rate, the same over 20 randomisation seeds
    (42..61), and whether the coverage lower bound is below 0.95.
 
 Stages: `prepare` builds the table and a hash manifest and prints counts only; `selfcheck` pushes
 the already-published TEST split through the same scoring path and must reproduce the report
-exactly; `run` scores the confirmation set ONCE (refused if the output report holds a result).
+exactly; `run` scores the confirmation set ONCE. `run` accepts only the pinned manifest and a
+committed copy of this script, and is refused if the output report holds a result or the per-issue
+parquet beside the manifest exists (a guard that does not depend on the checkout).
 The raw scrape under <confirm-dir>/raw is made first with qp0_scrape_github.py (issues),
 qp0_scrape_timelines.py, qp0_derive_tables.py and qp0_scrape_dup_targets.py (--data-dir).
 """
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -55,6 +58,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MIN_N, MIN_AGE = 500, timedelta(days=30)
 SENSITIVITY_SEEDS = range(qc.SEED, qc.SEED + 20)
 HEADLINE = "in_family_only"
+# sha256 of the manifest written by `prepare` and reviewed before the scored run
+MANIFEST_SHA256 = "42df3393094e3e2781c99eafaac2fcf6a78907f332c0d637f2cc07d016975219"
 MODEL_NOTE = (
     "Confirms the frozen OFFLINE model tfidf_lr_family_only_v2 (phase1/best_v2.joblib), "
     "NOT the served family_v2_2026-10-22 bundle."
@@ -80,6 +85,10 @@ class Paths:
     @property
     def manifest(self) -> Path:
         return self.confirm / "confirm" / "manifest.json"
+
+    @property
+    def per_issue(self) -> Path:
+        return self.confirm / "confirm" / "per_issue.parquet"
 
     @property
     def model(self) -> Path:
@@ -302,8 +311,27 @@ def population_masks(f: Frozen, y: np.ndarray) -> dict[str, np.ndarray]:
     }
 
 
-def evaluate(f: Frozen, d: pd.DataFrame) -> dict[str, Any]:
-    """The full confirmation report body for the labelled, eligible frame `d`."""
+def sample_notes(n_all: int, n_family: int) -> dict[str, Any]:
+    """What the sample sizes allow, from label counts alone."""
+    target = 1 - lib.CONF_ALPHA
+    lo, hi = ev.wilson(round(target * n_family), n_family)
+    half = (hi - lo) / 2
+    return {
+        "n_labelled_eligible": n_all,
+        "n_in_family": n_family,
+        "minimum_n_rule": f"the {MIN_N} rule counts labelled eligible issues ({n_all}), "
+        "per ADR-0069 / ADR-0071",
+        "in_family_wilson_half_width_at_target": half,
+        "in_family_precision": f"the in-family headline has n={n_family}: Wilson half-width about "
+        f"{100 * half:.1f} points at {target:.2f}",
+        "all_labelled_primary_coverage_upper_bound": n_family / n_all,
+        "all_labelled_bound": f"all-labelled primary coverage is at most {n_family}/{n_all} by "
+        "construction, because gold-other issues cannot be covered",
+    }
+
+
+def evaluate(f: Frozen, d: pd.DataFrame) -> tuple[dict[str, Any], pd.DataFrame]:
+    """(report body, per-issue rows at seed 42) for the labelled, eligible frame `d`."""
     p, y, sm = score_frame(f, d)
     by_seed = {s: conformal_sets(f, p, s) for s in SENSITIVITY_SEEDS}
     qhat, mask = by_seed[qc.SEED]
@@ -314,6 +342,9 @@ def evaluate(f: Frozen, d: pd.DataFrame) -> dict[str, Any]:
         rep["n"] = len(size)
         rep["set_size_mean_ci95"] = ev.bootstrap(
             lambda i, a=size: float(a[i].mean()), len(size), ev.N_BOOT, qc.SEED
+        )["ci95"]
+        rep["set_size_median_ci95"] = ev.bootstrap(
+            lambda i, a=size: float(np.median(a[i])), len(size), ev.N_BOOT, qc.SEED
         )["ci95"]
         for key in ("coverage_primary", "coverage_any_valid"):
             rep[f"{key}_lower_bound_below_{1 - lib.CONF_ALPHA:.2f}"] = (
@@ -334,7 +365,18 @@ def evaluate(f: Frozen, d: pd.DataFrame) -> dict[str, Any]:
             summary[k] = {"min": float(v.min()), "mean": float(v.mean()), "max": float(v.max())}
         rep["seed_sensitivity"] = {"summary": summary, "runs": runs}
         pops[name] = rep
-    return {
+    family = population_masks(f, y)["in_family_only"]
+    rows = pd.DataFrame(p, columns=f.classes)
+    per_issue = {
+        "number": d["number"].to_numpy(),
+        "in_family": family,
+        "primary_covered": mask[np.arange(len(y)), y],
+        "any_valid_covered": (mask & sm).any(axis=1),
+        "set_size": mask.sum(axis=1),
+    }
+    for i, (name, values) in enumerate(per_issue.items()):
+        rows.insert(i, name, values)
+    body = {
         "model": lib.IDS["v2"],
         "model_note": MODEL_NOTE,
         "alpha": lib.CONF_ALPHA,
@@ -346,8 +388,10 @@ def evaluate(f: Frozen, d: pd.DataFrame) -> dict[str, Any]:
             "wilson95"
         ][0]
         < 1 - lib.CONF_ALPHA,
+        "notes": sample_notes(len(y), int(family.sum())),
         "populations": pops,
     }
+    return body, rows
 
 
 def verify_manifest(paths: Paths) -> dict[str, Any]:
@@ -364,16 +408,53 @@ def verify_manifest(paths: Paths) -> dict[str, Any]:
     return man
 
 
-def run(paths: Paths, load: Callable[[Paths], Frozen] = load_frozen) -> dict[str, Any]:
-    """Score the confirmation set exactly once and write the report."""
+def code_commit(script: Path = Path(__file__)) -> str:
+    """HEAD commit of `script`; refused if it is untracked or has uncommitted changes."""
+
+    def git(*args: str) -> str:
+        cmd = ["git", "-C", str(script.parent), *args]
+        # a git failure raises: an unverifiable script is treated as dirty
+        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()  # noqa: S603
+
+    git("ls-files", "--error-unmatch", "--", script.name)
+    if git("status", "--porcelain", "--", script.name):
+        raise RuntimeError(f"{script.name} has uncommitted changes")
+    return git("rev-parse", "HEAD")
+
+
+def write_once(rows: pd.DataFrame, path: Path) -> str:
+    """Write `rows` to a NEW parquet file (FileExistsError otherwise); returns its sha256."""
+    with path.open("xb") as fh:
+        rows.to_parquet(fh, index=False)
+    return ev.file_sha256(path)
+
+
+def run(
+    paths: Paths,
+    load: Callable[[Paths], Frozen] = load_frozen,
+    manifest_pin: str = MANIFEST_SHA256,
+    commit: Callable[[], str] = code_commit,
+) -> dict[str, Any]:
+    """Score the confirmation set exactly once; write the per-issue parquet, then the report."""
     refuse_if_scored(paths.report)
+    if paths.per_issue.exists():
+        raise ev.TestGuardError(f"confirmation already evaluated: {paths.per_issue} exists")
+    sha = commit()
+    if ev.file_sha256(paths.manifest) != manifest_pin:
+        raise RuntimeError("manifest differs from the pinned confirmation manifest")
     man = verify_manifest(paths)
     pop = lib.labelled_eligible(read_table(paths.table))
     if len(pop) < MIN_N:
         raise RuntimeError(f"confirmation set has {len(pop)} labelled issues, needs {MIN_N}")
     writer = ev.ResultsWriter(paths.report, paths.manifest)
     writer.data.pop("models", None)
-    writer.data["confirmation"] = evaluate(load(paths), pop)
+    writer.data["confirm_manifest_sha256"] = writer.data.pop("split_manifest_sha256")
+    writer.data["confirmation"], rows = evaluate(load(paths), pop)
+    writer.data["per_issue"] = {
+        "path": str(paths.per_issue),
+        "sha256": write_once(rows, paths.per_issue),
+    }
+    writer.data["code_commit"] = sha
     writer.data["manifest"] = man
     writer.data["design"] = __doc__.split("PRE-REGISTERED DESIGN", 1)[1].strip()
     writer.save()

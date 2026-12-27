@@ -3,11 +3,32 @@
 Single source of truth. Re-read first after any restart. Times in IST unless marked UTC. Newest dated brief first; everything under
 "First run" is history.
 
-## Brief 2026-12-26, written ~20:30 IST (first since 2026-11-02)
+## Brief 2026-12-27, written ~16:45 IST
+
+**Outcome.** #412 merged at 16:11 (`8ff0338`) and deployed. The required checks pass again, so merges are unblocked.
+
+**#412 (VERIFIED).** `transformers` 5.27.1 and `sentence-transformers` 6.3.0 clear CVE-2026-145808. pillow left the production lock, which clears
+CVE-2026-137940. CVE-2026-92786 (lightgbm, no fixed release) is suppressed until 2027-02-20 (#411). On local Linux builds the old and new images
+gave identical outputs on 300 issues. Pass rule and data: `reports/dependency_upgrade_2026-12-26/`; the write-up is on #413.
+
+**Production (VERIFIED ~16:25).** `triageiq-api-00124-loz` serves 100%; smoke test passed, `/health?deps=1` ok, all five flags set, three `/triage`
+requests with `degraded=false`. Against `00122-lej`: start to healthy 60 s (one start) against 70-80 s (five); memory at most 1,529 MiB against
+1,499; retrieval on the same three requests 188-815 ms, against 280-877 ms for the two warm ones on the old revision. Few samples, so read these as
+"no regression seen", not as a speed-up. Rollback target: `00122-lej`.
+
+**Groq limit seen in the check.** Two of three back-to-back requests to the old revision degraded with `llm_time_budget_exceeded` within 1.5 s.
+BELIEVED: the per-minute token limit. Spaced 75 s apart, none degraded on the new one.
+
+**Recording depends on #320 (VERIFIED).** The 74 k8s entries were recorded with #320's code (35.1-day point estimate; main serves 3.0). They
+validate 74/74 on that code and 0/74 on main, under the old and the new lock alike. Replay from main needs #320 merged, or a new recording.
+
+**Open.** #413 (draft): remove seven stale audit ignores. torch is not audited in CI, because pip-audit skips the `+cpu` build.
+
+## Brief 2026-12-26, written ~20:30 IST (first since 2026-11-02), corrected 2026-12-27
 
 **Outcome.** Production is healthy. The unattended run had been stopped since early November. The k8s recording is at 74/75, blocked on one
 issue. The vscode conformal confirmation ran once: coverage 96.0% [93.5, 97.5], point estimate above the 95% target, lower bound below it.
-New merges are blocked: three new advisories fail the required `test` check, and suppressing them needs a workflow edit (GG).
+New merges were blocked by three new advisories that fail the required `test` check (cleared by #412 on 2026-12-27).
 
 **Gap (VERIFIED unless marked).** Nothing merged to main between 2026-11-02 23:49 and 2026-12-18. The recorder last wrote on 2026-11-03 21:06.
 On 2026-12-18 #404 (filelock, 27 advisories), #94, #396, #398 and #138 merged. Why the run stopped is not recorded; BELIEVED: the session ended,
@@ -17,12 +38,12 @@ and its wake-up was session-only.
 `TRIAGE_VSCODE_INDEX` unset. The 2026-12-18 deploy's `/triage` check was not degraded. The 13:39 monitor run found `openai/gpt-oss-120b` live on
 Groq. No open issues; no failed run on main since 2026-11-02.
 
-**CI, blocked for GG (VERIFIED).** pip-audit fails on lightgbm 4.7.0 CVE-2026-92786 and pillow 13.0.0 CVE-2026-137940 (no fix; both are the latest
-release), and transformers 4.57.6 CVE-2026-145808 (fix 5.25.0, a major upgrade that conflicts with the pinned embedder). A scoped lock regen cannot
-clear them. The triggers are absent from the repo: SHAP prediction, `ImageMath`, `transformers serve`. BELIEVED unreachable. Suppressions live in
-`ci.yml`. Main's last CI run (2026-12-18) is green; its next one will fail.
+**CI (VERIFIED; corrected).** pip-audit failed on lightgbm 4.7.0 CVE-2026-92786, pillow 13.0.0 CVE-2026-137940 and transformers 4.57.6
+CVE-2026-145808. This brief first said a lock regen could not clear them and that all three were BELIEVED unreachable. Both statements were wrong:
+upgrading the embedder stack cleared two, and the lightgbm parser and `predict()` do run in production (see `DEPENDENCIES.md` for why the risk is
+accepted for a limited time).
 
-**Recording (VERIFIED).** k8s 74/75, vscode 0/75, judged 0. All 74 entries validate (prompt hash `5f845ce8697e3e7f`). `k8s-143136` failed schema
+**Recording (VERIFIED).** k8s 74/75, vscode 0/75, judged 0. All 74 entries validate on #320's code (prompt hash `5f845ce8697e3e7f`). `k8s-143136` failed schema
 validation twice (the first time by hitting the output token limit), so the recorder's hard stop applied; not retried. Ledger: 12,808 tokens
 booked today; the two failed calls are not booked. `~/.groq_budget/config.json` still caps benchmark at 20K. The cassettes exist only as untracked
 files in `triage-iq-wt-readme`.

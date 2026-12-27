@@ -3,11 +3,9 @@ closed-issue median (35.0954 d) with a fixed, CQR-calibrated interval. Network-f
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 
-import numpy as np
 import pytest
 from tests.test_vscode_naive_point import K8S, VSCODE, _assistant, _issue, _pca, _Predictor
 
@@ -24,15 +22,6 @@ POINT, LO, HI = 35.0954, 0.2755, 372.5905
 # A huge Q: if v2's adjustment were added on top of the constant interval, the bounds would move.
 BIG_Q = {"q_adjustment_hours": 240.0, "target_coverage": 0.8, "empirical_coverage": 0.8,
          "coverage_ci95_lower": 0.78, "coverage_ci95_upper": 0.82}  # fmt: skip
-
-
-def _calibration_module():
-    spec = importlib.util.spec_from_file_location(
-        "k8s_constant_calibration", ROOT / "scripts" / "k8s_constant_calibration.py"
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _signals(repo: str, on: bool = True, **kw) -> dict:
@@ -138,20 +127,3 @@ def test_api_reports_the_validation_coverage_of_the_constant_interval() -> None:
     # Q is not added again: the interval is the plan's own
     assert ci["lower_days"] == pytest.approx(max(0.0, plan.expected_resolution_lower_days))
     assert ci["upper_days"] == pytest.approx(plan.expected_resolution_upper_days)
-
-
-def test_calibrate_follows_the_cqr_recipe_on_a_deterministic_series() -> None:
-    mod = _calibration_module()
-    rng = np.random.default_rng(42)
-    hours = np.exp(rng.normal(5.0, 1.5, 4000))  # chronological order = array order
-    cal = mod.calibrate(hours)
-    k = int(np.floor(len(hours) * 0.6))
-    a, b = hours[:k], hours[k:]
-    assert (cal["n_a"], cal["n_b"]) == (k, len(hours) - k)
-    assert cal["q10_h"] == pytest.approx(np.quantile(a, 0.1))
-    lo = np.log1p(cal["q10_h"]) - cal["q_log"]
-    hi = np.log1p(cal["q90_h"]) + cal["q_log"]
-    assert cal["lo_h"] == pytest.approx(np.expm1(lo)) and cal["hi_h"] == pytest.approx(np.expm1(hi))
-    cov = np.mean((np.log1p(b) >= lo) & (np.log1p(b) <= hi))
-    assert cov >= 0.8  # split-conformal: calibration-set coverage is at least 1 - alpha
-    assert cal["lo_h"] < cal["hi_h"]

@@ -1,0 +1,52 @@
+{
+ "before_commit_base_lock": {
+  "tests": 1363,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 3
+ },
+ "candidate_on_main_source": {
+  "tests": 1363,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 3
+ },
+ "st2.7_with_transformers5.25.0_forced": {
+  "tests": 1363,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 3
+ },
+ "branch_state_lock_tests": {
+  "tests": 6,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0
+ },
+ "branch_state_full_suite_parts": {
+  "part1": {
+   "tests": 450,
+   "failures": 0,
+   "errors": 0,
+   "skipped": 0
+  },
+  "part2": {
+   "tests": 485,
+   "failures": 0,
+   "errors": 0,
+   "skipped": 0
+  },
+  "part3": {
+   "tests": 428,
+   "failures": 0,
+   "errors": 0,
+   "skipped": 3
+  }
+ },
+ "branch_state_full_suite_total": {
+  "tests": 1363,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 3
+ }
+}

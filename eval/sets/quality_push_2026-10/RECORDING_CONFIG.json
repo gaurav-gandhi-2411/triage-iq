@@ -1,5 +1,6 @@
 {
   "vscode_classifier": "family_v2",
   "k8s_index": "v2",
-  "resolution_evidence": true
+  "resolution_evidence": true,
+  "k8s_recent_median": true
 }

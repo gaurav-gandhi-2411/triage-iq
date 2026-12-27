@@ -3,6 +3,28 @@
 Single source of truth. Re-read first after any restart. Times in IST unless marked UTC. Newest dated brief first; everything under
 "First run" is history.
 
+## Enabling `TRIAGE_K8S_RECENT_MEDIAN` (D97.2): plan and rollback, written before the change
+
+**Checked first (zero tokens, 2026-12-27).** Flag off: every signal and prompt equals main on 150 of 150 issues. Flag on: all 74 recorded k8s answers replay,
+all 75 vscode issues are unchanged, and k8s changes only in the point, the interval and the prompt text that states them.
+
+**Steps.** (1) Merge with the flag off; the deploy keeps today's behaviour. (2) Create a candidate revision with the flag on and no traffic. (3) Smoke test it.
+(4) Compare three k8s requests and one vscode request with the live revision, spaced at least 75 s apart. (5) Promote. (6) Check live.
+
+**Promote only if** k8s returns `resolution_point_days` 35.0954 with basis `constant_cqr`; vscode's point and basis are unchanged; top-3 classes and similar issues are
+the same on both revisions; and no answer is degraded for a reason other than a Groq limit.
+
+**Rollback.** Send traffic back to the flag-off revision deployed in step 1 (or `triageiq-api-00124-loz` before that), then remove the variable so the next deploy does
+not bring it back:
+
+```
+gcloud run services update-traffic triageiq-api --region us-central1 --project triageiq-prod-260812 --account=gaurav.gandhi1129@gmail.com --to-revisions <flag-off revision>=100
+gcloud run services update triageiq-api --region us-central1 --project triageiq-prod-260812 --account=gaurav.gandhi1129@gmail.com --remove-env-vars TRIAGE_K8S_RECENT_MEDIAN --no-traffic
+```
+
+**Known difference while it is on.** The 64-issue CI cassette keeps the flag off, so production and the CI cassette differ on the k8s estimate until the 150-issue
+recording is complete and becomes the CI set.
+
 ## Brief 2026-12-27, written ~16:45 IST
 
 **Outcome.** #412 merged at 16:11 (`8ff0338`) and deployed. The required checks pass again, so merges are unblocked.

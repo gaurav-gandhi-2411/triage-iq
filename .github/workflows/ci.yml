@@ -63,7 +63,7 @@ jobs:
 
       - name: Security audit
         run: |
-          # All 8 suppressions below are justified in DEPENDENCIES.md (unreachable code
+          # All 3 suppressions below are justified in DEPENDENCIES.md (unreachable code
           # paths, verified directly against this codebase's actual usage — not blanket
           # ignores). 22 other CVEs (aiohttp/idna/starlette/pydantic-settings) were FIXED
           # via a surgical requirements.lock bump in the 2026-07-10 hygiene pass, and 8
@@ -71,35 +71,8 @@ jobs:
           # pass — not suppressed. See DEPENDENCIES.md and the hygiene-pass ADR for the
           # full triage.
           #
-          # CVE-2026-1839: unsafe torch.load() in Trainer._load_rng_state()
-          # (transformers/trainer.py) — training-checkpoint-restoration path. The served
-          # inference API never imports Trainer; only the offline training script
-          # (scripts/deberta_train.py) does, and it has no external attack surface (no
-          # file-upload/model-path surface, requires local filesystem write access + explicit
-          # invocation). NVD: https://nvd.nist.gov/vuln/detail/CVE-2026-1839
-          #
-          # PYSEC-2025-217: X-CLIP checkpoint-conversion-script RCE. TriageIQ never imports
-          # X-CLIP or runs any checkpoint-conversion script.
-          #
-          # CVE-2026-4372: transformers config-injection RCE, requires the optional
-          # `kernels` package (not installed here) AND an untrusted model config injection
-          # point (TriageIQ loads exactly one fixed, trusted model, BAAI/bge-base-en-v1.5).
-          # NVD: https://nvd.nist.gov/vuln/detail/CVE-2026-4372
-          #
           # CVE-2025-3000: torch.jit.script memory corruption on scripted classes with list
           # attributes. TriageIQ never calls torch.jit.script/trace/compile anywhere.
-          #
-          # PYSEC-2026-2290: transformers LightGlue model-loading `trust_remote_code`
-          # override RCE. TriageIQ never loads a LightGlue model; the only raw
-          # AutoModel.from_pretrained() call (scripts/w3_t4_train.py) uses a hardcoded,
-          # fixed model ID, never an attacker-suppliable one.
-          #
-          # CVE-2026-9856: transformers save_pretrained() path traversal via untrusted
-          # chat_template dict keys used as filenames. The only save_pretrained() call
-          # sites in this repo (4 offline training scripts) all load their tokenizer from
-          # a hardcoded, trusted model ID (BAAI/bge-base-en-v1.5 or
-          # microsoft/deberta-v3-base), never an attacker-suppliable repo -- no reachable
-          # surface. See DEPENDENCIES.md for the full reachability analysis.
           #
           # PYSEC-2026-3447: setuptools MANIFEST.in exclude-pattern Unicode-normalization
           # bypass — requires building an sdist on macOS APFS/HFS+. This repo has no
@@ -112,30 +85,14 @@ jobs:
           # ignores are removed. So are the two new advisories multidict CVE-2026-104874 and
           # fsspec CVE-2026-104851 (multidict 6.9.1, fsspec 2026.6.0): fixed, never suppressed.
           #
-          # Transformers findings (all but PYSEC-2026-3447): fix requires
-          # transformers>=5.0.0rc3 (needs sentence-transformers>=5.x, a triple major bump)
-          # or, for CVE-2025-3000, no fix version is published at all. Revisit when a
-          # planned dependency refresh is scheduled (not bundled into an unrelated PR) —
-          # see DEPENDENCIES.md for each entry's specific revisit trigger.
+          # The seven transformers and sentence-transformers ignores were removed after #412 moved the
+          # lock to transformers 5.27.1 and sentence-transformers 6.3.0, which are past every affected
+          # version. See DEPENDENCIES.md.
           pip-audit -r requirements.lock --skip-editable \
             --ignore-vuln CVE-2026-92786 \
-            --ignore-vuln CVE-2026-1839 \
-            --ignore-vuln PYSEC-2025-217 \
-            --ignore-vuln CVE-2026-4372 \
             --ignore-vuln CVE-2025-3000 \
-            --ignore-vuln PYSEC-2026-2290 \
-            --ignore-vuln CVE-2026-9856 \
-            --ignore-vuln PYSEC-2026-3447 \
-            --ignore-vuln PYSEC-2026-4164 \
-            --ignore-vuln PYSEC-2026-4174
-          # PYSEC-2026-4164 (sentence-transformers 2.7.0; fix only in 5.6.0) and
-          # PYSEC-2026-4174 (transformers 4.57.6; no fix published), both published
-          # 2026-10-01. Explicitly authorized by GG 2026-10-05; the only two entries added.
-          # Unreachable here: the prod image bakes the embedder at build time with
-          # HF_HUB_OFFLINE=1, the single model-loading call site (similar_issues.py:121)
-          # uses a hardcoded model ID, and nothing calls transformers generate().
-          # DEPENDENCIES.md names the conditions that would make each reachable.
-          # The three urllib3 advisories published the same day are FIXED (lock regen), not
+            --ignore-vuln PYSEC-2026-3447
+          # The three urllib3 advisories published 2026-10-01 are FIXED (lock regen), not
           # suppressed.
 
       - name: Lint (ruff)

@@ -4,8 +4,8 @@
 
 ### CVE-2026-1839 — transformers 4.x `Trainer._load_rng_state()` unsafe deserialization
 
-> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
-> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line was
+> removed from `ci.yml` on 2026-12-27 because it matched nothing. Kept as history.
 
 - **Suppressed since:** 2026-05-06
 - **CVSS:** 7.8 HIGH (NVD) / 6.5 MEDIUM (CNA)
@@ -37,8 +37,8 @@ compatibility for `SentenceTransformer.encode()` and `BAAI/bge-base-en-v1.5`.
 
 ### PYSEC-2025-217 — transformers X-CLIP checkpoint conversion deserialization RCE
 
-> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
-> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line was
+> removed from `ci.yml` on 2026-12-27 because it matched nothing. Kept as history.
 
 - **Suppressed since:** 2026-07-10
 - **Affected package:** `transformers==4.57.6`
@@ -61,8 +61,8 @@ conversion utilities anywhere in the pipeline. No reachable surface.
 > **SUPERSEDED 2026-12-26.** The reasoning below no longer holds in one respect: **`kernels` IS
 > now installed.** `transformers 5.27.1` requires it and imports it at model load (VERIFIED). The
 > reason this is safe is now the version alone: the lock pins `transformers 5.27.1`, past the fix
-> in 5.3.0. The `--ignore-vuln` line is still in `ci.yml` but matched nothing in the audit of the
-> new lock (VERIFIED). The `ci.yml` comment saying `kernels` is not installed is also stale.
+> in 5.3.0. The `--ignore-vuln` line was removed from `ci.yml` on 2026-12-27 because it matched
+> nothing.
 
 - **Suppressed since:** 2026-07-10
 - **CVSS:** Critical (unauthenticated RCE, widely reported)
@@ -89,8 +89,9 @@ transformers findings if the dependency refresh becomes reachable sooner; re-che
 - **Suppressed since:** 2026-07-10
 - **CVSS:** 5.3 MEDIUM
 - **Affected package:** `torch` (recorded against `torch==2.11.0`; the lock pins `torch==2.15.0+cpu`
-  since #314; pip-audit cannot audit `+cpu` builds because they are not on PyPI, so whether 2.15.0 is
-  affected is unverified; the no-reachable-surface reasoning below does not depend on the version)
+  since #314; pip-audit skips `+cpu` builds because they are not on PyPI, so this ignore matches
+  nothing and torch is not audited in CI at all. A direct OSV query for torch 2.15.0 on 2026-12-27
+  returned no advisories, and the OSV record for this CVE names only 2.6.0)
 - **Fix version:** none published (`pip-audit` reports no fix version for this advisory)
 
 **Why suppressed:**
@@ -107,8 +108,8 @@ TorchScript-based model export/optimization (it does not today).
 
 ### PYSEC-2026-2290 — transformers LightGlue model-loading path RCE via `trust_remote_code` override
 
-> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
-> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line was
+> removed from `ci.yml` on 2026-12-27 because it matched nothing. Kept as history.
 
 - **Suppressed since:** 2026-07-16
 - **Affected package:** `transformers==4.57.6`
@@ -134,8 +135,8 @@ same future major-version dependency refresh.
 
 ### CVE-2026-9856 — transformers `save_pretrained()` path traversal via `chat_template` keys
 
-> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
-> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line was
+> removed from `ci.yml` on 2026-12-27 because it matched nothing. Kept as history.
 
 - **Suppressed since:** 2026-09-05
 - **Affected package:** `transformers==4.57.6`
@@ -277,8 +278,8 @@ cleared by a scoped `--upgrade-package` regen. Not done in this change.)
 ### PYSEC-2026-4164 — sentence-transformers local model loading bypasses `trust_remote_code`
 
 > **SUPERSEDED 2026-12-26.** The lock now pins `sentence-transformers 6.3.0` (fix was 5.6.0). The
-> `--ignore-vuln` line is still in `ci.yml` but matched nothing in the audit of the new lock
-> (VERIFIED). Kept as history.
+> `--ignore-vuln` line was removed from `ci.yml` on 2026-12-27 because it matched nothing. Kept as
+> history.
 
 - **Suppressed since:** 2026-10-05 (published 2026-10-01; surfaced by pip-audit on PR #137,
   whose diff touches neither `requirements.lock` nor `ci.yml`: main fails identically)
@@ -310,8 +311,8 @@ see "Version floors realigned" below). The suppression drops with it.
 
 ### PYSEC-2026-4174 — transformers downloads custom generation code before trust consent
 
-> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line is
-> still in `ci.yml` but matched nothing in the audit of the new lock (VERIFIED). Kept as history.
+> **SUPERSEDED 2026-12-26.** The lock now pins `transformers 5.27.1`. The `--ignore-vuln` line was
+> removed from `ci.yml` on 2026-12-27 because it matched nothing. Kept as history.
 
 - **Suppressed since:** 2026-10-05 (published 2026-10-01; same provenance as above)
 - **Affected package:** `transformers==4.57.6` (`requirements.lock`)

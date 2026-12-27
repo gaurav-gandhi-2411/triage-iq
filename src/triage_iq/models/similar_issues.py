@@ -166,7 +166,8 @@ class SimilarIssueRetriever:
             df["title"],
             df["body_clean"],
             tokenizer=self.model.tokenizer,
-            max_tokens=self.model.max_seq_length,
+            # sentence-transformers 6 types this as int | None; the encoder always sets it.
+            max_tokens=cast(int, self.model.max_seq_length),
         )
         self.issue_numbers = df["number"].values.astype(np.int64)
         if "created_at" in df.columns:

@@ -1,0 +1,50 @@
+[
+ {
+  "request": {
+   "package": {
+    "name": "torch",
+    "ecosystem": "PyPI"
+   },
+   "version": "2.15.0+cpu"
+  },
+  "status": 200,
+  "date": "Sun, 27 Dec 2026 06:15:37 GMT",
+  "response": {}
+ },
+ {
+  "request": {
+   "package": {
+    "name": "torch",
+    "ecosystem": "PyPI"
+   },
+   "version": "2.15.0"
+  },
+  "status": 200,
+  "date": "Sun, 27 Dec 2026 06:15:38 GMT",
+  "response": {}
+ },
+ {
+  "request": {
+   "package": {
+    "name": "transformers",
+    "ecosystem": "PyPI"
+   },
+   "version": "5.27.1"
+  },
+  "status": 200,
+  "date": "Sun, 27 Dec 2026 06:15:39 GMT",
+  "response": {}
+ },
+ {
+  "request": {
+   "package": {
+    "name": "sentence-transformers",
+    "ecosystem": "PyPI"
+   },
+   "version": "6.3.0"
+  },
+  "status": 200,
+  "date": "Sun, 27 Dec 2026 06:15:39 GMT",
+  "response": {}
+ }
+]

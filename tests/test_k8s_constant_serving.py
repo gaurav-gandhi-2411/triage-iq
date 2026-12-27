@@ -80,7 +80,7 @@ def test_the_env_flag_is_off_by_default(monkeypatch, value, want) -> None:
     monkeypatch.delenv("TRIAGE_K8S_RECENT_MEDIAN", raising=False)
     if value is not None:
         monkeypatch.setenv("TRIAGE_K8S_RECENT_MEDIAN", value)
-    assert loader._k8s_recent_median_requested() is want
+    assert loader._flag("TRIAGE_K8S_RECENT_MEDIAN") is want
 
 
 @pytest.mark.parametrize("value", ["0", "true", "35"])

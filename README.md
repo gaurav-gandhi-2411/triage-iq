@@ -46,15 +46,15 @@ curl -s -X POST https://triageiq-api-1014562031321.us-central1.run.app/triage \
 | Similar-issue retriever, served vscode index, OFFLINE scoring of the served artifact (zero tokens) | vscode | Recall@5, duplicate task, 2026 test: 95 of 1,705 queries are answerable (the duplicate's target is in the index); among those / over all queries | **57.9%** [47.8, 67.3] (55 of 95) / 3.2% [2.5, 4.2] |
 | Similar-issue retriever, OFFLINE best (ADR-0076: the 80% target is not met; not served, 16.7 s per query on CPU) | vscode | Recall@5, duplicate task, 2026 test (n=1,705); `BM25` baseline 21.5% [19.6, 23.5] | **43.3%** [41.0, 45.6] |
 | Prior-PR retriever, hybrid (OFFLINE; ADR-0068 task, success criterion not met: the gain over TF-IDF has a CI that includes zero; not the served similar-issue retriever) | kubernetes | Recall@10, earlier merged PRs, 2026 test (n=355 answerable); TF-IDF 67.3% [62.3, 72.0], popularity prior 49.0%, random 5.4% | 71.5% [66.6, 76.0] |
-| Resolution predictor | kubernetes | Served point estimate: training-window median (ADR-0064); bucket accuracy vs always-majority | 3.04 d; 32.95% [31.29, 34.66] vs 26.0% |
+| Resolution predictor | kubernetes | Served point estimate: closed-issue median of 2023–2025 (ADR-0074); bucket accuracy vs always-majority | 35.10 d; 32.95% [31.29, 34.66] vs 26.0% |
 | Resolution predictor | vscode | Served point estimate: training-window median (ADR-0064) | 3.84 d |
-| Resolution predictor | kubernetes / vscode | Conformal 80% interval coverage (held-out) | 79.71% [77.94, 81.38] / 82.7% [78.5, 86.2] |
+| Resolution predictor | kubernetes / vscode | 80% interval coverage: k8s fixed interval, censoring-aware bounds on 2023–2025 validation (ADR-0074) / vscode conformal, held-out | 77.3–84.5% / 82.7% [78.5, 86.2] |
 | LLM synthesis (judge /15) | both | Judge mean, regression detector, n=64 | 12.09/15 (80.6%), bootstrap 95% CI [11.64, 12.52] |
 | LLM synthesis | both | Component accuracy: predicted equals gold (exact string match) | **68.8% (44/64)**, Wilson 95% [56.6, 78.8] |
 
 Majority-class baseline on the same fresh test rows (always predict the most frequent training class, or the three most frequent for top-3): top-3 28.84% [24.73, 33.33] (vscode) / 43.07% [39.37, 46.85] (kubernetes), top-1 13.71% / 17.73% ([`reports/classifier_majority_baseline.json`](reports/classifier_majority_baseline.json)); the classifier rows above are well clear of it. The resolution rows are compared with the naive median in the full table.
 
-**What is served and what is offline.** Production (revision of 2026-10-30) serves the kubernetes `area/*` classifier, the vscode `family_v2` classifier, the kubernetes v2 similar-issue index, the unchanged vscode index and the training-window median as the resolution point. The vscode classifier rows are the served bundle's own holdout evaluation (dry run `run4_rule`; the challenger bundle is byte-identical to the served file); the earlier recipe run on the 2026 temporal test is in [`docs/EVALUATION.md`](docs/EVALUATION.md). Label drift caps any vscode model trained on older labels: only the coverage-bound share of 2026 issues carries a primary label inside the class set. The `sig/*`, conformal and duplicate-reranking rows are offline results and nothing from them is served; conformal sets are exploratory (ADR-0069, ADR-0071: the method was chosen on validation and no confirmation set has been run). Scored offline on the served artifacts (zero tokens, no created-before filter): the vscode index on the 2026 split and the `sig/*` most-common top-3 baseline. Not reported as a rate: the served kubernetes v2 index (too few labelled queries). Since 2026-10-29 `/triage` cleans the request body first ([D91](docs/DECISION_LOG_2026-10.md)); the figures here are offline evaluations, not live-API measurements. A change to the kubernetes resolution point is pending in PR #320 and is not served.
+**What is served and what is offline.** Production (revision of 2026-10-30) serves the kubernetes `area/*` classifier, the vscode `family_v2` classifier, the kubernetes v2 similar-issue index, the unchanged vscode index and, as the resolution point, the 2023–2025 closed-issue median for kubernetes (since 2026-12-28) and the training-window median for vscode. The vscode classifier rows are the served bundle's own holdout evaluation (dry run `run4_rule`; the challenger bundle is byte-identical to the served file); the earlier recipe run on the 2026 temporal test is in [`docs/EVALUATION.md`](docs/EVALUATION.md). Label drift caps any vscode model trained on older labels: only the coverage-bound share of 2026 issues carries a primary label inside the class set. The `sig/*`, conformal and duplicate-reranking rows are offline results and nothing from them is served; conformal sets are exploratory (ADR-0069, ADR-0071: the method was chosen on validation and no confirmation set has been run). Scored offline on the served artifacts (zero tokens, no created-before filter): the vscode index on the 2026 split and the `sig/*` most-common top-3 baseline. Not reported as a rate: the served kubernetes v2 index (too few labelled queries). Since 2026-10-29 `/triage` cleans the request body first ([D91](docs/DECISION_LOG_2026-10.md)); the figures here are offline evaluations, not live-API measurements. A change to the kubernetes resolution point is pending in PR #320 and is not served.
 
 ## How it is evaluated
 
@@ -86,8 +86,8 @@ POST /triage {repo, title, body}
                    ▼
 ┌───────────────────────────────────────┐
 │ System 3: Resolution Time Estimator   │  ~53ms p50 (prod, n=5)
-│ Served: training-window median +      │
-│ 80% conformal interval (CQR v2);      │
+│ Served: median of past resolutions +  │
+│ 80% interval (k8s fixed, vscode CQR); │
 │ k8s bucket: LightGBM, +6.95pp vs maj. │
 └──────────────────┬────────────────────┘
                    │ p10/p50/p90 days estimate
@@ -140,7 +140,7 @@ Measured against the production URL: five sequential real `/triage` calls to one
 
 The short list; the full text with evidence is [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
-- **Resolution time is coarse guidance.** The served point is the training-window median (k8s 3.04 d, vscode 3.84 d). The learned model is not served: on k8s it is marginally better on mean error (102.09d vs 104.23d, +2.06%) but worse on median error (7.28d vs 3.52d); on vscode it is worse (5.45d vs 3.53d mean error). The vscode median is a 2015–16 value while current issues resolve in hours.
+- **Resolution time is coarse guidance.** The served point is a median of past resolution times: k8s 35.10 d (closed issues of 2023–2025, ADR-0074), vscode 3.84 d (training window). The learned model is not served: on the k8s 2014–2016 test it is marginally better on mean error than the previous 3.04 d point (102.09d vs 104.23d, +2.06%) but worse on median error (7.28d vs 3.52d); on vscode it is worse (5.45d vs 3.53d mean error). The vscode median is a 2015–16 value while current issues resolve in hours.
 - **Time-window mismatch.** The corpora are 2014–2016 while live issues are about ten years later; apart from the 2026 classifier rows above nothing here measures transfer, and the vscode resolution test is a single 7-day window.
 - **Small, single-judge LLM evaluation.** 64 issues (vscode n=11), one local judge, cassette replay: deterministic, but it does not detect live-provider drift.
 - **Grounding is a consistency check, not a correctness check** (see above).

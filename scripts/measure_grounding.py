@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "eval"))
 import run_eval
 from cassette import CassettePlayer
 from frozen_retriever import build_frozen_retrievers
-from recording_config import issue_to_row, load_recording_config
+from recording_config import issue_to_row, load_recording_config, recorded_failures
 from triage_iq.models.grounding import compute_grounding_status
 from triage_iq.models.triage import TriageAssistant
 
@@ -89,6 +89,7 @@ def compute_grounding_reports(
     # the set's own RECORDING_CONFIG.json (next to its cassette) selects the classifier, k8s index
     # and resolution evidence, so this replays the prompts that were recorded.
     config = load_recording_config(ROOT, Path(cassette_path).parent)
+    failures = recorded_failures(ROOT, Path(cassette_path).parent)
     assistants: dict[str, TriageAssistant] = {}
     for repo, slug in REPO_MAP.items():
         assistants[repo] = run_eval._load_models(
@@ -98,6 +99,15 @@ def compute_grounding_reports(
     cases: list[dict] = []
     for issue in issues:
         repo = issue["repo"]
+        if issue["id"] in failures:  # D97.5: no answer counts as ungrounded, not as absent
+            cases.append({
+                "issue_number": issue["number"], "repo": repo, "component_grounded": False,
+                "component_reason": "recorded_failure", "case_insensitive_match_diagnostic": False,
+                "ungrounded_refs": [], "all_grounded": False, "override_applied": False,
+                "predicted_component": None, "classifier_top3_labels": [], "retrieved_numbers": [],
+                "llm_status": "recorded_failure", "finish_reason": None,
+            })
+            continue
         assistant = assistants[repo]
 
         # issue_to_row carries body_raw when the set has it, as /triage does.

@@ -66,7 +66,7 @@ from triage_iq.model_config import TRIAGE_MODEL
 from triage_iq.evaluation.triage_eval import DIMENSION_MAX, JudgeScore, compute_judge_prompt_hash
 from triage_iq.api.loader import _load_conformal_adjustments
 from recording_config import (
-    build_assistant, filter_issues, issue_to_row, load_recording_config, recording_repo_filter,
+    build_assistant, filter_issues, issue_to_row, load_recording_config, recorded_failures, recording_repo_filter,
 )
 from triage_iq.models.triage import TruncatedCompletionError
 
@@ -1200,7 +1200,8 @@ def run_synthesis(groq_key, issues, cassette, current_model, current_prompt_hash
     # OR a permanent non-retryable synthesis failure. Identical formula to run_full's --
     # a synthesis-only pass and a full pass must treat "already synthesized" identically.
     done_ids = {k for k, v in current_done.items() if not v.get("tpd_hit") and not v.get("schema_invalid_retry")}
-    n_tpd_retry = len(current_done) - len(done_ids)
+    done_ids |= set(recorded_failures(ROOT, _CASSETTE_DIR))  # D97.5: counted as failures, never retried
+    n_tpd_retry = len(set(current_done) - done_ids)
     logger.info("Checkpoint: %d issues already synthesized (%d retryable will retry)", len(done_ids), n_tpd_retry)
 
     n_synthesis_recorded = 0
@@ -1369,13 +1370,14 @@ def run_judge(issues, cassette, current_model, current_prompt_hash, current_arti
     }
     current_config_done = _filter_done_to_issues(current_config_done, issues)
     final_judged = _fully_judged_count(current_config_done)
-    print(f"\n=== JUDGE {'COMPLETE' if final_judged >= len(issues) else 'PARTIAL'} ===")
+    n_failed = len(set(recorded_failures(ROOT, _CASSETTE_DIR)) & set(by_id))  # nothing to judge (D97.5)
+    print(f"\n=== JUDGE {'COMPLETE' if final_judged + n_failed >= len(issues) else 'PARTIAL'} ===")
     print(f"Model:            {current_model}")
     print(f"Prompt hash:      {current_prompt_hash}")
     print(f"Artifact hash:    {current_artifact_hash}")
     print(f"Judge recorded:   {n_judge_recorded} this run")
-    print(f"Fully judged:     {final_judged}/{len(issues)}")
-    if final_judged < len(issues):
+    print(f"Fully judged:     {final_judged}/{len(issues)} ({n_failed} recorded failures score 0)")
+    if final_judged + n_failed < len(issues):
         sys.exit(1)
 
 

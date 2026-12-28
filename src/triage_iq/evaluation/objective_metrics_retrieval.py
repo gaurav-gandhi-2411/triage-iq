@@ -54,7 +54,7 @@ def relevance_metrics(pairs: Sequence[Pair], k: int | None = None) -> dict[str, 
         if not targets:
             excl["no_indexable_target"] += 1
             continue
-        retrieved = set(_numbers(p.row.get("similar_issues"))[:k])
+        retrieved = set() if p.failed else set(_numbers(p.row.get("similar_issues"))[:k])
         cited = set(_numbers(p.plan.get("similar_issues")))
         ret_hit.append(bool(retrieved & targets))
         cit_hit.append(bool(cited & targets))
@@ -97,7 +97,7 @@ def grounding_metrics(
             continue
         texts = [s for s in (p.plan.get("suggested_next_steps") or []) if isinstance(s, str)]
         cites = [cited_numbers(s) & retrieved for s in texts]
-        steps.append(len(texts))
+        steps.append(1 if p.failed else len(texts))  # no answer = one ungrounded step
         grounded.append(sum(bool(c & with_ev) for c in cites))
         citing.append(sum(bool(c) for c in cites))
     g, s, c = (np.array(x, dtype=float) for x in (grounded, steps, citing))
@@ -167,6 +167,10 @@ def resolution_metrics(
             continue
         if not _valid_interval(actual, 0.0):
             excl["invalid_actual"] += 1
+            continue
+        if p.failed:  # no estimate exists, so no error in days; the interval counts as missed
+            excl["recorded_failure"] += 1
+            cover.append(False)
             continue
         point, source = _point_days(p)
         if point is None:

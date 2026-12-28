@@ -98,6 +98,23 @@ def load_recording_config(root: Path, cassette_dir: Path | None = None) -> Recor
     return parse_config(raw, str(found[0]))
 
 
+FAILURES_FILENAME = "RECORDED_FAILURES.json"
+
+
+def recorded_failures(root: Path, cassette_dir: Path | None = None) -> dict[str, str]:
+    """{issue id: reason} for the issues of a set that count as model failures (D97.5): the model
+    gave no usable answer, so nothing is recorded, and every metric counts a miss instead of
+    dropping the issue. An id is added only by a written decision, never by the recorder."""
+    for d in config_search_dirs(root, cassette_dir):
+        path = d / FAILURES_FILENAME
+        if path.is_file():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or not all(isinstance(v, str) and v for v in raw.values()):
+                raise RecordingConfigError(f"{path}: expected {{issue id: reason}}")
+            return raw
+    return {}
+
+
 REPOS_ENV = "TRIAGEIQ_RECORDING_REPOS"
 
 

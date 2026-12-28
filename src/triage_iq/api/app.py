@@ -483,7 +483,10 @@ def triage(body: TriageRequest, request: Request) -> JSONResponse:
     # 2026-09-24: the LLM that produced this plan, so clients (triage-iq-ui's "Under the
     # Hood") render the serving model from the response instead of hardcoded copy -- the UI
     # said gpt-oss-20b while production served openai/gpt-oss-120b.
-    result["_model"] = bundle.assistant.model
+    # With TRIAGE_RATE_LIMIT_FALLBACK=1 it can be the fallback model (D97.3).
+    result["_model"] = meta.get("fallback_model") or bundle.assistant.model
+    if "fallback_model" in meta:  # only when the fallback model answered
+        result["_model_fallback"] = True
     result["classifier_top3"] = meta.get("classifier_top3")
     if "component_decided_by" in meta:  # only with TRIAGE_CLASSIFIER_DECIDES_COMPONENT=1
         result["_component_decided_by"] = meta["component_decided_by"]

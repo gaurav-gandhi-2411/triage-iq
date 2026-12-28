@@ -28,7 +28,12 @@ from slowapi.middleware import SlowAPIMiddleware
 from ..config import get_settings
 from ..data.preprocess import clean_text
 from ..models.abstention import compute_abstention_status
-from ..models.resolution import NAIVE_INTERVAL_COVERAGE, repo_slug
+from ..models.resolution import (
+    CONSTANT_INTERVAL_COVERAGE,
+    INTERVAL_BASIS_CONSTANT_CQR,
+    NAIVE_INTERVAL_COVERAGE,
+    repo_slug,
+)
 from ..models.triage import PROVIDER_DEGRADED_STATUS, ConformalIntervalResult, TriagePlan
 from .loader import ModelStore
 from .schemas import DependencyStatus, HealthResponse, ServiceInfoResponse, TriageRequest
@@ -372,6 +377,8 @@ def triage(body: TriageRequest, request: Request) -> JSONResponse:
             cov = adj
             if meta.get("resolution_interval_basis") == "naive_scaled":
                 cov = {**adj, **NAIVE_INTERVAL_COVERAGE.get(repo_slug(body.repo), {})}
+            elif meta.get("resolution_interval_basis") == INTERVAL_BASIS_CONSTANT_CQR:
+                cov = {**adj, **CONSTANT_INTERVAL_COVERAGE.get(repo_slug(body.repo), {})}
             plan.resolution_interval_conformal = ConformalIntervalResult(
                 lower_days=max(0.0, plan.expected_resolution_lower_days - q_days),
                 upper_days=plan.expected_resolution_upper_days + q_days,
@@ -476,7 +483,10 @@ def triage(body: TriageRequest, request: Request) -> JSONResponse:
     # 2026-09-24: the LLM that produced this plan, so clients (triage-iq-ui's "Under the
     # Hood") render the serving model from the response instead of hardcoded copy -- the UI
     # said gpt-oss-20b while production served openai/gpt-oss-120b.
-    result["_model"] = bundle.assistant.model
+    # With TRIAGE_RATE_LIMIT_FALLBACK=1 it can be the fallback model (D97.3).
+    result["_model"] = meta.get("fallback_model") or bundle.assistant.model
+    if "fallback_model" in meta:  # only when the fallback model answered
+        result["_model_fallback"] = True
     result["classifier_top3"] = meta.get("classifier_top3")
     if "component_decided_by" in meta:  # only with TRIAGE_CLASSIFIER_DECIDES_COMPONENT=1
         result["_component_decided_by"] = meta["component_decided_by"]

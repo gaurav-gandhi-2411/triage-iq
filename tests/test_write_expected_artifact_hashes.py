@@ -18,7 +18,12 @@ for _p in (ROOT / "src", ROOT / "eval", ROOT / "scripts"):
 import artifact_fingerprint as af  # noqa: E402
 import write_expected_artifact_hashes as w  # noqa: E402
 
-GOOD = {"vscode_classifier": "family_v2", "k8s_index": "v2", "resolution_evidence": True}
+GOOD = {
+    "vscode_classifier": "family_v2",
+    "k8s_index": "v2",
+    "resolution_evidence": True,
+    "k8s_recent_median": False,
+}
 
 
 def _fake_checkout(tmp_path: Path, config: dict | None) -> tuple[Path, Path]:

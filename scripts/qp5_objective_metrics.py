@@ -62,8 +62,15 @@ def replay_records(cassette: Path, eval_set: Path) -> tuple[list[dict], dict[str
 
     _use_snapshot_conformal_store()
     issues, _cassette, assistants, _ = build_replay_context(cassette, eval_set, need_judge=False)
+    from recording_config import recorded_failures
+
+    failures = recorded_failures(ROOT, Path(cassette).parent)
     records: dict[str, dict] = {}
     for issue in issues:
+        if issue["id"] in failures:
+            meta = {"recorded_failure": failures[issue["id"]]}
+            records[issue["id"]] = {"id": issue["id"], "plan": None, "metadata": meta}
+            continue
         plan, meta = assistants[issue["repo"]].triage_with_metadata(issue_to_row(issue))
         records[issue["id"]] = {
             "id": issue["id"],

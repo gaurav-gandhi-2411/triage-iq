@@ -17,6 +17,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from triage_iq.model_config import (
+    MODEL_PRICES_PER_MTOK,
     TRIAGE_MODEL,
     TRIAGE_PRICE_COMPLETION_PER_MTOK,
     TRIAGE_PRICE_PROMPT_PER_MTOK,
@@ -25,9 +26,11 @@ from triage_iq.models.component_decision import decide_component, repair_compone
 from triage_iq.models.grounding import compute_grounding_status
 from triage_iq.models.priority import PriorityModel, model_rationale
 from triage_iq.models.resolution import (
+    INTERVAL_BASIS_CONSTANT_CQR,
     INTERVAL_RECENTRED,
     POINT_ESTIMATE_TRUSTED,
     POINT_SOURCE_TRAIN_MEDIAN,
+    SERVED_CONSTANT_RESOLUTION,
     naive_median_days,
     naive_scaled_interval,
     repo_slug,
@@ -776,11 +779,19 @@ class TriageAssistant:
         # Phase 3b flag 2: fix-PR / closing-comment evidence for the top-3 neighbours in the
         # prompt. The loader passes it only when TRIAGE_RESOLUTION_EVIDENCE=1 and the artifact loads.
         resolution_evidence: ResolutionEvidence | None = None,
+        # G3 / ADR-0074: serve SERVED_CONSTANT_RESOLUTION for a repo listed there (k8s). The loader
+        # sets it only when TRIAGE_K8S_RECENT_MEDIAN=1. Off: behaviour is unchanged.
+        serve_recent_median: bool = False,
+        # D97.3: the model called when `model` returns a 429. The loader sets it only when
+        # TRIAGE_RATE_LIMIT_FALLBACK=1. None (recorder, eval, scripts): never switch models.
+        fallback_model: str | None = None,
     ) -> None:
         self.repo = repo
         self.classifier_decides_component = classifier_decides_component
         self.priority_model = priority_model
         self.resolution_evidence = resolution_evidence
+        self.serve_recent_median = serve_recent_median
+        self.fallback_model = fallback_model
         self.llm_time_budget_s = llm_time_budget_s
         # CQR store entry for this repo (loader._load_conformal_adjustments). When present the
         # served interval is the conformal one BEFORE synthesis (ADR-0059 addendum 2026-10-09):
@@ -879,6 +890,11 @@ class TriageAssistant:
             elapsed - signals["_t_classify"] - signals["_t_retrieve"] - signals["_t_predict"],
         )
         mid = (plan.expected_resolution_lower_days + plan.expected_resolution_upper_days) / 2.0
+        answered_by = usage.get("fallback_model")  # set only when the fallback model answered
+        price_in, price_out = MODEL_PRICES_PER_MTOK.get(
+            answered_by or self.model,
+            (TRIAGE_PRICE_PROMPT_PER_MTOK, TRIAGE_PRICE_COMPLETION_PER_MTOK),
+        )
 
         metadata = {
             "system1_latency_ms": round(signals["_t_classify"] * 1000, 1),
@@ -891,17 +907,11 @@ class TriageAssistant:
             # Prompt tokens Groq served from its prompt cache (None = not reported / cache hit
             # from an older cassette entry); measured in the A3 cached-token study.
             "groq_tokens_cached": usage.get("cached_tokens"),
-            # 2026-09-03: was a hardcoded 0.27 for both terms (the retired
-            # llama-3.1-8b-instant blended rate, duplicated inline instead of reading
-            # model_config.py's constant -- that constant was itself stale and, separately,
-            # never actually imported here). Now uses TRIAGE_MODEL's real published
-            # per-token rates, input and output priced separately (Groq's gpt-oss-120b:
-            # 4x higher output than input -- a blended constant hides real error at this
-            # ratio). See model_config.py for source/date.
+            # Published rates of the model that answered; see model_config.py for source/date.
             "estimated_cost_usd": round(
                 (
-                    usage.get("prompt_tokens", 0) * TRIAGE_PRICE_PROMPT_PER_MTOK
-                    + usage.get("completion_tokens", 0) * TRIAGE_PRICE_COMPLETION_PER_MTOK
+                    usage.get("prompt_tokens", 0) * price_in
+                    + usage.get("completion_tokens", 0) * price_out
                 )
                 / 1_000_000,
                 8,
@@ -939,6 +949,8 @@ class TriageAssistant:
             # judge-provenance fix).
             "synthesis_cache_key": usage.get("cache_key"),
         }
+        if answered_by is not None:  # key absent otherwise: metadata stays unchanged
+            metadata["fallback_model"] = answered_by
         if decision is not None:
             metadata["component_decided_by"] = decision.decided_by
             metadata["component_llm_proposal"] = decision.llm_proposal
@@ -1126,6 +1138,10 @@ class TriageAssistant:
         basis is "naive_scaled" when the interval was re-centred on the naive median, else
         "model" (the interval is still the model's Q10/Q90).
 
+        With serve_recent_median, repos in SERVED_CONSTANT_RESOLUTION (k8s, owner decision G3) get
+        a fixed point and a fixed, already CQR-calibrated interval whether or not the predictor
+        ran, basis "constant_cqr".
+
         Trusted repos (and unlisted ones) pass through unchanged, source "model". For an
         untrusted repo the naive median replaces the point and the model's relative Q10/Q90
         width is re-centred on it (naive_scaled_interval) so the prompt's point lies inside its
@@ -1133,6 +1149,9 @@ class TriageAssistant:
         kept. If the naive median cannot be computed the model output is served with a WARNING:
         a request must never fail here.
         """
+        constant = SERVED_CONSTANT_RESOLUTION.get(repo_slug(self.repo))
+        if self.serve_recent_median and constant is not None:
+            return (*constant, POINT_SOURCE_TRAIN_MEDIAN, INTERVAL_BASIS_CONSTANT_CQR, False)
         if POINT_ESTIMATE_TRUSTED.get(repo_slug(self.repo), True):
             return pred_days, lo_days, hi_days, "model", "model", False
         naive = self._naive_median_days()
@@ -1304,9 +1323,13 @@ class TriageAssistant:
             )
         )
         raw_lo_days, raw_hi_days = lo_days, hi_days  # the point-trust interval, before CQR
-        pred_days, lo_days, hi_days, conformal_applied, conformal_clamped = self._apply_conformal(
-            pred_days, lo_days, hi_days, model_ok=predictor_ok
-        )
+        if interval_basis == INTERVAL_BASIS_CONSTANT_CQR:
+            # The constant interval already carries its own CQR adjustment (G3): do not add v2's Q.
+            conformal_applied, conformal_clamped = True, False
+        else:
+            pred_days, lo_days, hi_days, conformal_applied, conformal_clamped = (
+                self._apply_conformal(pred_days, lo_days, hi_days, model_ok=predictor_ok)
+            )
         point_clamped = point_clamped or conformal_clamped
         t_predict = time.perf_counter() - t3
 
@@ -1631,7 +1654,8 @@ class TriageAssistant:
                 raise
             return provider_degrade
 
-        if cache is not None and cache_key is not None:
+        # A fallback answer is never cached: the key names self.model, which did not write it.
+        if cache is not None and cache_key is not None and "fallback_model" not in usage:
             cache.set(cache_key, "groq", self.model, messages, {"content": raw, "usage": usage})
             self._tag_cache_provenance(cache, cache_key)
             usage["cache_key"] = cache_key
@@ -1660,12 +1684,13 @@ class TriageAssistant:
                         raw2, usage = self._groq_completion(
                             retry_messages, max_tokens=max_tokens, **live_kwargs
                         )
-                        cache.set(
-                            parse_retry_key, "groq", self.model, retry_messages,
-                            {"content": raw2, "usage": usage},
-                        )
-                        self._tag_cache_provenance(cache, parse_retry_key)
-                        usage["cache_key"] = parse_retry_key
+                        if "fallback_model" not in usage:  # as above
+                            cache.set(
+                                parse_retry_key, "groq", self.model, retry_messages,
+                                {"content": raw2, "usage": usage},
+                            )
+                            self._tag_cache_provenance(cache, parse_retry_key)
+                            usage["cache_key"] = parse_retry_key
                 else:
                     raw2, usage = self._groq_completion(
                         retry_messages, max_tokens=max_tokens, **live_kwargs
@@ -1828,7 +1853,11 @@ class TriageAssistant:
         included: the SDK's own retries are turned off (it spent ~30 s per attempt inside the
         client on a per-minute 429), each attempt gets the remaining time as its timeout, and a
         backoff that would cross the deadline raises LLMTimeBudgetExceeded (a signals-only
-        degrade upstream). None keeps the unbounded behaviour the recorder and eval rely on."""
+        degrade upstream). None keeps the unbounded behaviour the recorder and eval rely on.
+
+        With self.fallback_model set, the first 429 (per-minute or daily) switches the rest of this
+        call to that model, at once and inside the same deadline; usage["fallback_model"] then names
+        it. If it is rate limited too, the rules above apply to it."""
         try:
             from groq import APIConnectionError, APIStatusError, Groq, RateLimitError
         except ImportError as e:
@@ -1840,6 +1869,8 @@ class TriageAssistant:
             api_key=self._groq_key, max_retries=0
         )
         backoff = 5.0
+        model = self.model
+        fallback = getattr(self, "fallback_model", None)
 
         def _remaining() -> float | None:
             return None if deadline is None else deadline - time.monotonic()
@@ -1863,7 +1894,7 @@ class TriageAssistant:
                 kwargs["timeout"] = rem  # the SDK default (60 s) could outlast the budget
             try:
                 resp = client.chat.completions.create(
-                    model=self.model,
+                    model=model,
                     messages=messages,  # type: ignore[arg-type]
                     temperature=self.temperature,
                     max_tokens=effective_max_tokens,
@@ -1880,6 +1911,8 @@ class TriageAssistant:
                         "prompt_tokens": prompt_tokens,
                         "completion_tokens": completion_tokens,
                     }
+                if model != self.model:
+                    usage["fallback_model"] = model
                 usage["finish_reason"] = finish_reason
                 usage["structured_output"] = self.use_structured_output
                 # Groq's automatic prompt cache: how many of prompt_tokens were served from it.
@@ -1896,6 +1929,13 @@ class TriageAssistant:
                     )
                 return content, usage
             except RateLimitError as rl_exc:
+                if fallback is not None and model != fallback and attempt < 5:
+                    logger.warning(
+                        "Rate limit on %s (%s): switching to %s",
+                        model, _rate_limit_reason(rl_exc), fallback,
+                    )
+                    model = fallback
+                    continue
                 # A daily quota (TPD/RPD) will not clear within any backoff we could afford
                 # in a request: fail fast instead of sleeping ~108s through 6 attempts before
                 # failing anyway (ADR-0063). Per-minute limits keep the existing retry.

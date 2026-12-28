@@ -1,11 +1,12 @@
 """One config-aware TriageAssistant builder for the recorder, run_eval and checkpoint validation.
 
 Until 2026-10-29 each of the three paths built its own assistant and ignored the production loader
-flags (TRIAGE_VSCODE_CLASSIFIER, TRIAGE_RESOLUTION_EVIDENCE, TRIAGE_K8S_INDEX). D92.6 needs the single
+flags (TRIAGE_VSCODE_CLASSIFIER, TRIAGE_RESOLUTION_EVIDENCE, TRIAGE_K8S_INDEX; since D97 also
+TRIAGE_K8S_RECENT_MEDIAN). D92.6 needs the single
 final-configuration re-record to capture them, so the choice lives in a committed
 RECORDING_CONFIG.json next to the set being recorded and every path builds through build_assistant().
 
-File absent = today's behaviour, exactly. File present = validated strictly (all three keys, known
+File absent = today's behaviour, exactly. File present = validated strictly (all keys, known
 values, nothing else); anything else raises RecordingConfigError, never a silent default. The loader's
 own helpers are reused, so the eval opens the same artifacts, with the same manifest checks, as /triage.
 """
@@ -26,8 +27,10 @@ _ALLOWED: dict[str, tuple[Any, ...]] = {
     "vscode_classifier": ("served", "family_v2"),
     "k8s_index": ("served", "v2"),
     "resolution_evidence": (False, True),
+    "k8s_recent_median": (False, True),
 }
 _VSCODE_SLUG = "microsoft_vscode"
+_K8S_SLUG = "kubernetes_kubernetes"
 
 
 class RecordingConfigError(ValueError):
@@ -41,6 +44,7 @@ class RecordingConfig:
     vscode_classifier: str = "served"
     k8s_index: str = "served"
     resolution_evidence: bool = False
+    k8s_recent_median: bool = False
 
 
 def parse_config(raw: object, source: str = CONFIG_FILENAME) -> RecordingConfig:
@@ -158,6 +162,8 @@ def build_assistant(
     manifest-checked load_family_v2_classifier; config.resolution_evidence loads the k8s evidence
     parquet through the loader's helper and fails closed if it is not usable. k8s_index only changes
     the artifact fingerprint here: eval similar issues come from the frozen retriever (`detector`).
+    config.k8s_recent_median serves the pinned k8s constant (code, so no fingerprint entry; the replay
+    itself catches a change, because the estimate is in the prompt).
     """
     from triage_iq.api.loader import _RESOLUTION_EVIDENCE_SLUGS, _load_resolution_evidence
     from triage_iq.models.component_classifier import load_classifier, load_family_v2_classifier
@@ -178,6 +184,8 @@ def build_assistant(
                 f"resolution_evidence=true but no usable evidence for {slug}"
             )
         assistant_kwargs["resolution_evidence"] = evidence
+    if config.k8s_recent_median and slug == _K8S_SLUG:
+        assistant_kwargs["serve_recent_median"] = True
     assistant = TriageAssistant(
         repo=repo,
         classifier=classifier,

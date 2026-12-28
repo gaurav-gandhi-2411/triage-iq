@@ -1,0 +1,15 @@
+transformers 5.27.1
+sentence-transformers 6.3.0
+ok    sentence_transformers.CrossEncoder (4 uses)
+ok    sentence_transformers.SentenceTransformer (8 uses)
+ok    sentence_transformers.models (3 uses)
+ok    transformers.AutoModel (5 uses)
+ok    transformers.AutoModelForSequenceClassification (6 uses)
+ok    transformers.AutoTokenizer (12 uses)
+ok    transformers (4 uses)
+ok    transformers.Trainer (1 uses)
+ok    transformers.TrainerCallback (1 uses)
+ok    transformers.TrainingArguments (1 uses)
+ok    transformers.__version__ (4 uses)
+ok    transformers.get_linear_schedule_with_warmup (3 uses)
+files using the packages: 21; distinct names: 12; breaks: 0

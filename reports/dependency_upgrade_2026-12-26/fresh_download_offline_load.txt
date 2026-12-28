@@ -1,0 +1,6 @@
+{'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
+{'transformers': '5.27.1', 'sentence-transformers': '6.3.0'}
+max_seq_length 512 modules ['Transformer', 'Pooling', 'Normalize']
+microsoft_vscode: n=100 max_abs_diff=0.000e+00 min_cosine=1.0000000
+kubernetes_kubernetes: n=100 max_abs_diff=0.000e+00 min_cosine=1.0000000
+free RAM 18.33 GiB

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import random
 import statistics
@@ -51,6 +52,23 @@ def select(issues: list[dict], answered_by_120b: set[str]) -> list[str]:
     return chosen
 
 
+def is_truncated(row: dict) -> bool:
+    """Ran out of output tokens. Groq also reports that as json_validate_failed, so for a schema
+    rejection only the message tells (added after the k8s half, from its saved log)."""
+    return row["status"] == "degraded_truncated" or "max completion tokens reached" in (
+        row.get("error") or ""
+    )
+
+
+class _LastWarning(logging.Handler):
+    """Keeps the last warning: the serving code logs Groq's rejection message but does not return it."""
+
+    text = ""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.text = record.getMessage()
+
+
 def summarise(rows: list[dict]) -> dict[str, Any]:
     """Counts for one group of recorded rows (every row counts, failures included)."""
     n = len(rows)
@@ -60,8 +78,10 @@ def summarise(rows: list[dict]) -> dict[str, Any]:
         "n": n,
         "parsed": sum(r["status"] in ANSWERED for r in rows),
         "parsed_first_time": sum(r["status"] == "ok" for r in rows),
-        "truncated": sum(r["status"] == "degraded_truncated" for r in rows),
-        "schema_invalid": sum(r["status"] == "degraded_schema_invalid" for r in rows),
+        "truncated": sum(is_truncated(r) for r in rows),
+        "missing_fields": sum(
+            r["status"] == "degraded_schema_invalid" and not is_truncated(r) for r in rows
+        ),
         "component_exact": sum(r["component_exact"] for r in rows),
         "component_exact_120b": (
             sum(r["component_exact_120b"] for r in rows)
@@ -136,7 +156,9 @@ def record(set_dir: Path, out: Path, repo: str, max_minutes: float) -> int:
     by_id, recorded, assistants = _context(set_dir, (repo,))
     asst = assistants[repo]
     player = CassettePlayer(out / "cassette_20b.json", strict=False, allow_record=True)
-    ledger, stop_at = groq_budget.Ledger(), time.monotonic() + max_minutes * 60
+    warning = _LastWarning(logging.WARNING)
+    logging.getLogger("triage_iq.models.triage").addHandler(warning)
+    ledger, stop_at =groq_budget.Ledger(), time.monotonic() + max_minutes * 60
     key, model_120b = get_settings().groq_api_key.get_secret_value(), asst.model
     todo = [i for i in chosen if i in by_id and i not in _rows(out)]
     for n, issue_id in enumerate(todo):
@@ -155,6 +177,7 @@ def record(set_dir: Path, out: Path, repo: str, max_minutes: float) -> int:
             asst.model, asst._cache = model_120b, recorded
             exact_120b = _exact(asst.triage(row).predicted_component, issue["gold_component"])
         asst.model, asst._cache, asst._groq_key = MODEL, player, key
+        warning.text = ""
         plan, meta = asst.triage_with_metadata(row)
         status, reason = meta["llm_status"], meta.get("llm_status_reason")
         used = max(meta["groq_tokens_prompt"], 0) + max(meta["groq_tokens_completion"], 0)
@@ -170,6 +193,7 @@ def record(set_dir: Path, out: Path, repo: str, max_minutes: float) -> int:
         parsed = status in ANSWERED
         result = {
             "id": issue_id, "repo": repo, "status": status, "reason": reason,
+            "error": None if status in ANSWERED else warning.text[:600],
             "component_exact": parsed and _exact(plan.predicted_component, issue["gold_component"]),
             "component_exact_120b": exact_120b,
             "prompt_tokens": meta["groq_tokens_prompt"],

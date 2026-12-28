@@ -37,8 +37,15 @@ def test_failed_answers_stay_in_the_denominator() -> None:
             _row("degraded_truncated", False, tokens=2048), _row("degraded_schema_invalid", False, tokens=-1)]  # fmt: skip
     s = probe.summarise(rows)
     assert (s["n"], s["parsed"], s["parsed_first_time"]) == (4, 2, 1)
-    assert (s["truncated"], s["schema_invalid"], s["component_exact"]) == (1, 1, 1)
+    assert (s["truncated"], s["missing_fields"], s["component_exact"]) == (1, 1, 1)
     assert s["component_exact_120b"] == 4 and s["completion_tokens_max"] == 2048
+
+
+def test_a_schema_rejection_caused_by_the_token_limit_counts_as_truncated() -> None:
+    row = {**_row("degraded_schema_invalid", False, tokens=-1),
+           "error": "... 'max completion tokens reached before generating a valid document ..."}  # fmt: skip
+    s = probe.summarise([row])
+    assert (s["parsed"], s["truncated"], s["missing_fields"]) == (0, 1, 0)
 
 
 def test_no_120b_count_without_120b_answers() -> None:

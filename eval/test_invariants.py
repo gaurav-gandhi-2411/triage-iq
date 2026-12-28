@@ -443,7 +443,14 @@ def test_retrieval_top_k() -> None:
 
             frozen_nums = [s["number"] for s in frozen_top5[:5]]
             query_text = iss["title"] + ". " + iss["body"]
-            live_results = det.retrieve(query_text, k=5, exclude_number=num)
+            # Mirror the freeze: a dated index was frozen with the created-before filter; an
+            # undated index can only have been frozen without it (freeze_similar_issues raises).
+            filt = (
+                {"created_before": iss["created_at"], "strict_dates": True}
+                if det.created_at is not None
+                else {}
+            )
+            live_results = det.retrieve(query_text, k=5, exclude_number=num, **filt)
             live_nums = [s["number"] for s in live_results[:5]]
 
             assert live_nums[0] == frozen_nums[0], (
@@ -663,8 +670,14 @@ def test_cassette_provenance_matches_current_artifacts() -> None:
     if not entries:
         pytest.skip(reason="eval_cassette.json has no entries")
 
+    # The cassette's own set config (default for the 64-set): a config-selected artifact is part of
+    # the fingerprint the recorder stamped, so the check must hash the same files.
+    from recording_config import load_recording_config
+
+    config = load_recording_config(ROOT, cassette_path.parent)
     current_by_repo = {
-        repo: artifact_fingerprint.compute_artifact_hashes(ROOT, repo=repo) for repo in REPOS
+        repo: artifact_fingerprint.compute_artifact_hashes(ROOT, repo=repo, config=config)
+        for repo in REPOS
     }
     current_judge_prompt_hash = compute_judge_prompt_hash()
 

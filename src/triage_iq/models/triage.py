@@ -25,9 +25,11 @@ from triage_iq.models.component_decision import decide_component, repair_compone
 from triage_iq.models.grounding import compute_grounding_status
 from triage_iq.models.priority import PriorityModel, model_rationale
 from triage_iq.models.resolution import (
+    INTERVAL_BASIS_CONSTANT_CQR,
     INTERVAL_RECENTRED,
     POINT_ESTIMATE_TRUSTED,
     POINT_SOURCE_TRAIN_MEDIAN,
+    SERVED_CONSTANT_RESOLUTION,
     naive_median_days,
     naive_scaled_interval,
     repo_slug,
@@ -776,11 +778,15 @@ class TriageAssistant:
         # Phase 3b flag 2: fix-PR / closing-comment evidence for the top-3 neighbours in the
         # prompt. The loader passes it only when TRIAGE_RESOLUTION_EVIDENCE=1 and the artifact loads.
         resolution_evidence: ResolutionEvidence | None = None,
+        # G3 / ADR-0074: serve SERVED_CONSTANT_RESOLUTION for a repo listed there (k8s). The loader
+        # sets it only when TRIAGE_K8S_RECENT_MEDIAN=1. Off: behaviour is unchanged.
+        serve_recent_median: bool = False,
     ) -> None:
         self.repo = repo
         self.classifier_decides_component = classifier_decides_component
         self.priority_model = priority_model
         self.resolution_evidence = resolution_evidence
+        self.serve_recent_median = serve_recent_median
         self.llm_time_budget_s = llm_time_budget_s
         # CQR store entry for this repo (loader._load_conformal_adjustments). When present the
         # served interval is the conformal one BEFORE synthesis (ADR-0059 addendum 2026-10-09):
@@ -1126,6 +1132,10 @@ class TriageAssistant:
         basis is "naive_scaled" when the interval was re-centred on the naive median, else
         "model" (the interval is still the model's Q10/Q90).
 
+        With serve_recent_median, repos in SERVED_CONSTANT_RESOLUTION (k8s, owner decision G3) get
+        a fixed point and a fixed, already CQR-calibrated interval whether or not the predictor
+        ran, basis "constant_cqr".
+
         Trusted repos (and unlisted ones) pass through unchanged, source "model". For an
         untrusted repo the naive median replaces the point and the model's relative Q10/Q90
         width is re-centred on it (naive_scaled_interval) so the prompt's point lies inside its
@@ -1133,6 +1143,9 @@ class TriageAssistant:
         kept. If the naive median cannot be computed the model output is served with a WARNING:
         a request must never fail here.
         """
+        constant = SERVED_CONSTANT_RESOLUTION.get(repo_slug(self.repo))
+        if self.serve_recent_median and constant is not None:
+            return (*constant, POINT_SOURCE_TRAIN_MEDIAN, INTERVAL_BASIS_CONSTANT_CQR, False)
         if POINT_ESTIMATE_TRUSTED.get(repo_slug(self.repo), True):
             return pred_days, lo_days, hi_days, "model", "model", False
         naive = self._naive_median_days()
@@ -1213,15 +1226,36 @@ class TriageAssistant:
                 exclude = self.detector.match_indexed_issue(
                     str(issue.get("title", "")), str(issue.get("body_clean", ""))
                 )
+            # Created-before filter (serving, non-strict): only when the request carries a
+            # created_at. api/app.py defaults it to now, so for a new issue every indexed
+            # neighbour is older and this is a no-op; it bites on backfill/replay calls with a
+            # past created_at. Undated neighbours/indexes are kept (see SimilarIssueRetriever).
+            # Passed only when present so detectors without the kwarg (eval's frozen retriever
+            # accepts and ignores it) keep working for dateless callers.
+            retr_kwargs: dict = {}
+            q_created = issue.get("created_at")
+            if q_created is not None and not pd.isna(q_created):
+                from triage_iq.models.similar_issues import to_utc_datetime64
+
+                # An unparseable created_at must not empty the neighbours via the except below:
+                # serving drops the filter for that request instead (fail open here, as for
+                # undated indexes; the strict eval/recording paths raise elsewhere).
+                try:
+                    to_utc_datetime64(q_created)
+                    retr_kwargs["created_before"] = q_created
+                except (ValueError, TypeError):
+                    logger.warning("created_at %r unparseable; created-before filter skipped", q_created)
             if self.repo in RESOLUTION_EMBEDDINGS_REPOS and hasattr(
                 self.detector, "retrieve_with_embedding"
             ):
                 # Same single encode as retrieve(); the vector is reused by System 3 (ADR-0062).
                 similar_raw, query_emb = self.detector.retrieve_with_embedding(
-                    text, k=5, exclude_number=exclude
+                    text, k=5, exclude_number=exclude, **retr_kwargs
                 )
             else:
-                similar_raw = self.detector.retrieve(text, k=5, exclude_number=exclude)
+                similar_raw = self.detector.retrieve(
+                    text, k=5, exclude_number=exclude, **retr_kwargs
+                )
         except Exception as e:
             logger.warning("Retrieval failed: %s", e)
             similar_raw = []
@@ -1283,9 +1317,13 @@ class TriageAssistant:
             )
         )
         raw_lo_days, raw_hi_days = lo_days, hi_days  # the point-trust interval, before CQR
-        pred_days, lo_days, hi_days, conformal_applied, conformal_clamped = self._apply_conformal(
-            pred_days, lo_days, hi_days, model_ok=predictor_ok
-        )
+        if interval_basis == INTERVAL_BASIS_CONSTANT_CQR:
+            # The constant interval already carries its own CQR adjustment (G3): do not add v2's Q.
+            conformal_applied, conformal_clamped = True, False
+        else:
+            pred_days, lo_days, hi_days, conformal_applied, conformal_clamped = (
+                self._apply_conformal(pred_days, lo_days, hi_days, model_ok=predictor_ok)
+            )
         point_clamped = point_clamped or conformal_clamped
         t_predict = time.perf_counter() - t3
 

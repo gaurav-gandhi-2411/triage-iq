@@ -26,7 +26,12 @@ from triage_iq.models import component_classifier as cc  # noqa: E402
 from triage_iq.models import resolution, triage  # noqa: E402
 
 VSCODE, K8S = "microsoft/vscode", "kubernetes/kubernetes"
-GOOD = {"vscode_classifier": "family_v2", "k8s_index": "v2", "resolution_evidence": True}
+GOOD = {
+    "vscode_classifier": "family_v2",
+    "k8s_index": "v2",
+    "resolution_evidence": True,
+    "k8s_recent_median": False,
+}
 
 
 def _write(d: Path, cfg: Any) -> Path:
@@ -84,6 +89,8 @@ def test_files_in_both_places_are_ambiguous(
         {**GOOD, "resolution_evidence": 1},
         {**GOOD, "resolution_evidence": "true"},
         {**GOOD, "vscode_classifier": None},
+        {**GOOD, "k8s_recent_median": 1},
+        {k: v for k, v in GOOD.items() if k != "k8s_recent_median"},
     ],
 )
 def test_invalid_config_raises(tmp_path: Path, bad: object) -> None:
@@ -210,6 +217,19 @@ def test_evidence_applies_to_k8s_only_and_fails_closed(
     monkeypatch.setattr(loader, "_load_resolution_evidence", lambda d, s: None)
     with pytest.raises(rc.RecordingConfigError, match="no usable evidence"):
         _build(K8S, cfg)
+
+
+def test_recent_median_applies_to_k8s_only_and_leaves_the_fingerprint_alone(
+    spy: _Spy, tmp_path: Path
+) -> None:
+    cfg = rc.RecordingConfig(k8s_recent_median=True)
+    _build(K8S, cfg)
+    assert spy.assistant_kwargs["serve_recent_median"] is True
+    _build(VSCODE, cfg)
+    assert "serve_recent_median" not in spy.assistant_kwargs
+    # the 74 recorded entries are keyed by artifact hashes: this key must not change them
+    _tree(tmp_path)
+    assert af.compute_artifact_hashes(tmp_path, config=cfg) == af.compute_artifact_hashes(tmp_path)
 
 
 # --- fingerprint ---------------------------------------------------------------------------

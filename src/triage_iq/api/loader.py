@@ -169,6 +169,8 @@ class ModelStore:
         with _timed("conformal_adjustments"):
             conformal = _load_conformal_adjustments(models_dir)
 
+        recent_median = _k8s_recent_median_requested()  # outside the loop: a typo must raise
+
         bundles: dict[str, RepoBundle] = {}
         for repo, slug in _REPO_SLUGS.items():
             try:
@@ -225,6 +227,7 @@ class ModelStore:
                     ),
                     priority_model=priority_model,
                     resolution_evidence=resolution_evidence,
+                    serve_recent_median=recent_median and slug == "kubernetes_kubernetes",
                 )
                 bundles[repo] = RepoBundle(clf, det, pred, train_df, asst)
                 logger.info("Loaded %s — OK", repo)
@@ -249,6 +252,16 @@ class ModelStore:
 
 # Phase 3b flag 1: only k8s has a priority model (vscode has no priority labels).
 _PRIORITY_MODEL_SLUGS = frozenset({"kubernetes_kubernetes"})
+
+
+def _k8s_recent_median_requested() -> bool:
+    """TRIAGE_K8S_RECENT_MEDIAN (ADR-0074, D97): unset/empty = the training-window median (3.0 d);
+    "1" = the 2023-2025 closed-issue median (35.1 d) and its fixed interval, k8s only. Any other
+    value is a typo and raises rather than silently serving the default."""
+    v = os.environ.get("TRIAGE_K8S_RECENT_MEDIAN", "")
+    if v in ("", "1"):
+        return v == "1"
+    raise ValueError(f"TRIAGE_K8S_RECENT_MEDIAN={v!r}: expected unset or '1'")
 
 
 def _family_v2_requested() -> bool:

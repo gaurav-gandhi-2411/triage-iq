@@ -155,5 +155,8 @@ def test_committed_recording_config_is_the_final_configuration() -> None:
 
     raw = json.loads((SET_DIR / CONFIG_FILENAME).read_text("utf-8"))
     assert parse_config(raw) == RecordingConfig(
-        vscode_classifier="family_v2", k8s_index="v2", resolution_evidence=True
+        vscode_classifier="family_v2",
+        k8s_index="v2",
+        resolution_evidence=True,
+        k8s_recent_median=True,
     )

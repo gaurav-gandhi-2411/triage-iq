@@ -21,7 +21,7 @@ scikit-learn>=1.6,<1.8
 lightgbm>=4.7.0
 transformers>=5.25.0,<6.0  # 5.25.0 fixes CVE-2026-145808, see DEPENDENCIES.md
 sentence-transformers>=6.3.0,<7.0  # moves with transformers 5.x (2.7.0 requires transformers<5)
-datasets>=2.14
+datasets>=5.2.0
 
 # Retrieval
 faiss-cpu>=1.7
@@ -38,4 +38,4 @@ prometheus-client>=0.26.0
 
 # LLM (production: groq only; google-genai + cohere are eval harness deps, not installed in Docker)
 groq>=1.2.0,<1.6  # matches requirements.lock (prod ships 1.2.0); 1.7 is a deliberate future change, see DEPENDENCIES.md
-tiktoken>=0.7  # cl100k_base proxy tokenizer for the pre-call prompt-token budget guard (triage.py)
+tiktoken>=0.14.0  # cl100k_base proxy tokenizer for the pre-call prompt-token budget guard (triage.py)

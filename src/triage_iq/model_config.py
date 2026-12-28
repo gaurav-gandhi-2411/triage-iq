@@ -29,15 +29,17 @@ TRIAGE_MODEL: str = "openai/gpt-oss-120b"
 # model production never calls. That check now covers TRIAGE_MODEL only, and TriageJudge
 # requires an explicit model instead of defaulting to a retired one.
 
-# USD per million tokens, separate input/output rates -- Groq's published rate for the
-# current TRIAGE_MODEL varies enough between input and output (4x) that a single blended
-# constant hides real error. Cost-estimation only; not billing-authoritative.
-# 2026-09-03: corrected from a stale blended 0.27 (the retired llama-3.1-8b-instant
-# rate, itself never actually wired to the cost formula below -- see the same date's
-# fix in models/triage.py:triage_with_metadata, which had its own hardcoded 0.27
-# duplicate that ignored this constant entirely). Source: Groq's own published pricing,
-# https://console.groq.com/docs/model/openai/gpt-oss-120b (fetched 2026-09-03) --
-# $0.15/M input tokens, $0.60/M output tokens. Re-verify if TRIAGE_MODEL changes; these
-# rates are model-specific, not a platform-wide constant.
-TRIAGE_PRICE_PROMPT_PER_MTOK: float = 0.15
-TRIAGE_PRICE_COMPLETION_PER_MTOK: float = 0.60
+# D97.3: answers a request when TRIAGE_MODEL returns a 429 (per-minute or daily). Used only with
+# TRIAGE_RATE_LIMIT_FALLBACK=1, off by default. Groq publishes limits per model, so this model has its
+# own quota (https://console.groq.com/docs/rate-limits, fetched 2026-12-27).
+TRIAGE_FALLBACK_MODEL: str = "openai/gpt-oss-20b"
+
+# (input, output) USD per million tokens. Cost estimation only, not billing-authoritative: the account
+# is on Groq's free tier. Input and output are priced separately because a blended constant hides real
+# error. Source: the model pages under https://console.groq.com/docs/model/, fetched 2026-12-27 (the
+# 120b rates were 0.15 / 0.60 when fetched on 2026-09-03). Cached input is cheaper and is not modelled.
+MODEL_PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
+    TRIAGE_MODEL: (0.33, 0.71),
+    TRIAGE_FALLBACK_MODEL: (0.17, 0.36),
+}
+TRIAGE_PRICE_PROMPT_PER_MTOK, TRIAGE_PRICE_COMPLETION_PER_MTOK = MODEL_PRICES_PER_MTOK[TRIAGE_MODEL]

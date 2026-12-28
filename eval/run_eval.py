@@ -28,7 +28,9 @@ from frozen_retriever import build_frozen_retrievers
 from triage_iq.evaluation.triage_eval import DIMENSION_MAX, JudgeScore, TriageJudge
 from triage_iq.models.resolution_consistency import verify_resolution_consistency
 from triage_iq.api.loader import _load_conformal_adjustments
-from recording_config import RecordingConfig, build_assistant, issue_to_row, load_recording_config
+from recording_config import (
+    RecordingConfig, build_assistant, issue_to_row, load_recording_config, recorded_failures,
+)
 
 MODELS_DIR = ROOT / "data" / "models"
 PROCESSED_DIR = ROOT / "data" / "processed"
@@ -121,6 +123,7 @@ def compute_scores(
     # The set's own RECORDING_CONFIG.json (next to its cassette), not the ROOT-level default:
     # a set recorded under family_v2/k8s v2/evidence must replay under them.
     config = load_recording_config(ROOT, Path(cassette_path).parent)
+    failures = recorded_failures(ROOT, Path(cassette_path).parent)
     models: dict[str, dict] = {}
     for repo, slug in REPO_MAP.items():
         models[repo] = _load_models(repo, slug, cassette, frozen_retrievers, config)
@@ -156,6 +159,14 @@ def compute_scores(
 
     for issue in issues:
         repo = issue["repo"]
+        if issue["id"] in failures:  # D97.5: no answer = 0/15 and a miss in every rate below
+            repo_scores[repo].append(
+                {**dict.fromkeys(dim_keys, 0), "judge_rationale": failures[issue["id"]]}
+            )
+            repo_grounded[repo].append(False)
+            repo_prose_contradicts[repo].append(True)
+            repo_departed[repo].append(True)
+            continue
         assistant = models[repo]["assistant"]
 
         row = issue_to_row(issue)

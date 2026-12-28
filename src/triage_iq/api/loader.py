@@ -141,6 +141,7 @@ class ModelStore:
     ) -> ModelStore:
         import time
 
+        from triage_iq.model_config import TRIAGE_FALLBACK_MODEL
         from triage_iq.models.triage import TriageAssistant
 
         if data_dir is None:
@@ -169,7 +170,9 @@ class ModelStore:
         with _timed("conformal_adjustments"):
             conformal = _load_conformal_adjustments(models_dir)
 
-        recent_median = _k8s_recent_median_requested()  # outside the loop: a typo must raise
+        # Outside the loop: a mistyped flag must raise, not skip a repo.
+        recent_median = _flag("TRIAGE_K8S_RECENT_MEDIAN")
+        fallback_model = TRIAGE_FALLBACK_MODEL if _flag("TRIAGE_RATE_LIMIT_FALLBACK") else None
 
         bundles: dict[str, RepoBundle] = {}
         for repo, slug in _REPO_SLUGS.items():
@@ -228,6 +231,7 @@ class ModelStore:
                     priority_model=priority_model,
                     resolution_evidence=resolution_evidence,
                     serve_recent_median=recent_median and slug == "kubernetes_kubernetes",
+                    fallback_model=fallback_model,
                 )
                 bundles[repo] = RepoBundle(clf, det, pred, train_df, asst)
                 logger.info("Loaded %s — OK", repo)
@@ -254,14 +258,18 @@ class ModelStore:
 _PRIORITY_MODEL_SLUGS = frozenset({"kubernetes_kubernetes"})
 
 
-def _k8s_recent_median_requested() -> bool:
-    """TRIAGE_K8S_RECENT_MEDIAN (ADR-0074, D97): unset/empty = the training-window median (3.0 d);
-    "1" = the 2023-2025 closed-issue median (35.1 d) and its fixed interval, k8s only. Any other
-    value is a typo and raises rather than silently serving the default."""
-    v = os.environ.get("TRIAGE_K8S_RECENT_MEDIAN", "")
+def _flag(name: str) -> bool:
+    """An off-by-default switch: unset/empty = off, "1" = on. Any other value is a typo and raises
+    rather than silently serving the default.
+
+    TRIAGE_K8S_RECENT_MEDIAN (ADR-0074, D97.2): k8s serves the 2023-2025 closed-issue median (35.1 d)
+    and its fixed interval instead of the training-window median (3.0 d).
+    TRIAGE_RATE_LIMIT_FALLBACK (D97.3): a 429 from TRIAGE_MODEL is retried on TRIAGE_FALLBACK_MODEL.
+    """
+    v = os.environ.get(name, "")
     if v in ("", "1"):
         return v == "1"
-    raise ValueError(f"TRIAGE_K8S_RECENT_MEDIAN={v!r}: expected unset or '1'")
+    raise ValueError(f"{name}={v!r}: expected unset or '1'")
 
 
 def _family_v2_requested() -> bool:

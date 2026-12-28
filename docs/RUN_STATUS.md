@@ -22,7 +22,10 @@ BELIEVED: the per-minute token limit. Spaced 75 s apart, none degraded on the ne
 **Recording depends on #320 (VERIFIED).** The 74 k8s entries were recorded with #320's code (35.1-day point estimate; main serves 3.0). They
 validate 74/74 on that code and 0/74 on main, under the old and the new lock alike. Replay from main needs #320 merged, or a new recording.
 
-**Open.** #413 (draft): remove seven stale audit ignores. torch is not audited in CI, because pip-audit skips the `+cpu` build.
+**Open.** Every decision waiting on GG, with evidence and steps: `docs/OPEN_DECISIONS.md`.
+
+**Update ~20:30 IST.** GG merged #413. #409 was split into #414 and #416; script and tests stay byte-identical to `bd94c32`, which scored the set. #415 (draft,
+for GG) audits torch in CI.
 
 ## Brief 2026-12-26, written ~20:30 IST (first since 2026-11-02), corrected 2026-12-27
 

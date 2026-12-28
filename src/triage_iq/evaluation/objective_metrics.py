@@ -114,6 +114,11 @@ class Pair:
         return (self.record or {}).get("metadata") or {}
 
     @property
+    def failed(self) -> bool:
+        """The model gave no usable answer (D97.5): a miss in every metric, never an exclusion."""
+        return bool(self.metadata.get("recorded_failure"))
+
+    @property
     def meta(self) -> Mapping[str, Any]:
         return self.row.get("meta") or {}
 
@@ -230,7 +235,7 @@ def component_metrics(pairs: Sequence[Pair]) -> dict[str, Any]:
         if not isinstance(in_family, bool):
             in_family, derived_family = gold != "other", derived_family + 1
         default_weight += "weight" not in p.meta
-        match = pred == gold
+        match = pred == gold and not p.failed
         weight, bad = _weight(p.meta)
         invalid_weight += bad
         rows.append((match and gold != "other", match, in_family, weight))
@@ -321,9 +326,11 @@ def score_population(
         resolution_metrics,
     )
 
+    n_failed = sum(p.failed for p in pairs)
     return {
         "n_rows": len(pairs),
-        "n_with_plan": sum(p.record is not None for p in pairs),
+        "n_with_plan": sum(p.record is not None and not p.failed for p in pairs),
+        **({"n_recorded_failures": n_failed} if n_failed else {}),
         "n_degraded_plans": sum(p.record is not None and _is_degraded(p) for p in pairs),
         "component": component_metrics(pairs),
         "priority": priority_metrics(pairs),

@@ -103,3 +103,16 @@ Any gate fails: no cutover; record vscode on the served-index re-freeze already 
 
 The known trade-off is reported either way: on the 65 queries both indexes answer, v2 hits 30 against served's 45; its overall
 gain is coverage of older originals that the served index lacks.
+
+## Addendum, 2026-12-29, written before any measurement
+
+#402 is merged and GG ordered the run (D98.6). The configurations, request set, gates and decision rule above do not change. Four practical points
+were missing:
+
+1. **Rate limiter.** `/triage` allows 10 requests an hour and 30 a day per caller, and stage A sends 160. The two stage A revisions therefore get
+   `RATE_LIMIT_ENABLED=false`. They cannot reach Groq, so nothing can be spent through them. Stage B keeps the limiter on, so its 31 calls span two days,
+   which the token budget required anyway.
+2. **LLM time budget.** With Groq unreachable, a request retries until the 15 s budget ends. The two stage A revisions get
+   `TRIAGE_LLM_TIME_BUDGET_S=1`. The LLM stage runs after the retrieval step that is measured.
+3. **Production flags.** There are six now, not five: `TRIAGE_K8S_RECENT_MEDIAN=1` was added on 2026-12-28 and affects k8s only.
+4. **Stage B and D98.2.** Stage B sends 30 issues of the 150-issue set to gpt-oss-120b to time them. Their answers are not saved as recordings.

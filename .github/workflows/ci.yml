@@ -95,6 +95,11 @@ jobs:
           # The three urllib3 advisories published 2026-10-01 are FIXED (lock regen), not
           # suppressed.
 
+      # pip-audit above skips torch==X+cpu (not on PyPI) and still passes. This audits the public
+      # version of every pin with a local build tag, and fails if OSV cannot be reached.
+      - name: Security audit of local builds (torch)
+        run: python scripts/audit_local_builds.py
+
       - name: Lint (ruff)
         run: ruff check src/ tests/
 

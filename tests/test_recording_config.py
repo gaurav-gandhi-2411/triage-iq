@@ -265,6 +265,40 @@ def test_score_shares_reaches_both_assistants_and_is_off_by_default(spy: _Spy) -
         assert "prompt_score_shares" not in spy.assistant_kwargs
 
 
+def test_the_quality_set_records_what_the_loader_would_serve(
+    spy: _Spy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The committed config must build the assistants that production builds with the matching flags."""
+    served: dict[str, dict[str, Any]] = {}
+    monkeypatch.setattr(
+        triage, "TriageAssistant", lambda **kw: served.setdefault(kw["repo"], kw) and None
+    )
+    for name in ("_load_detector", "_load_predictor", "_load_train"):
+        monkeypatch.setattr(loader, name, lambda *a, **kw: "same")
+    for flag in ("TRIAGE_VSCODE_INDEX", "TRIAGE_PRIORITY_MODEL", "TRIAGE_RATE_LIMIT_FALLBACK",
+                 "TRIAGE_CLASSIFIER_DECIDES_COMPONENT"):  # fmt: skip
+        monkeypatch.delenv(flag, raising=False)
+    monkeypatch.setenv("TRIAGE_VSCODE_CLASSIFIER", "family_v2")
+    monkeypatch.setenv("TRIAGE_K8S_CLASSIFIER", "sig_v1")
+    monkeypatch.setenv("TRIAGE_K8S_INDEX", "v2")
+    for flag in ("TRIAGE_RESOLUTION_EVIDENCE", "TRIAGE_K8S_RECENT_MEDIAN",
+                 "TRIAGE_PROMPT_SCORE_SHARES"):  # fmt: skip
+        monkeypatch.setenv(flag, "1")
+    loader.ModelStore.load_all(data_dir=tmp_path, groq_api_key="k")
+
+    recorded: dict[str, Any] = {}
+    monkeypatch.setattr(triage, "TriageAssistant", lambda **kw: recorded.update(kw))
+    root = Path(__file__).resolve().parents[1] / "eval/sets/quality_push_2026-10"
+    config = rc.parse_config(json.loads((root / rc.CONFIG_FILENAME).read_text("utf-8")))
+    for repo in (VSCODE, K8S):
+        recorded.clear()
+        _build(repo, config)
+        for key in ("classifier", "resolution_evidence", "serve_recent_median",
+                    "prompt_score_shares", "priority_model", "classifier_decides_component",
+                    "fallback_model"):  # fmt: skip
+            assert (recorded.get(key) or None) == (served[repo][key] or None), (repo, key)
+
+
 def test_prompt_hash_follows_the_set_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

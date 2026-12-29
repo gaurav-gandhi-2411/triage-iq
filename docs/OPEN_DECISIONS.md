@@ -86,8 +86,8 @@ about half of k8s requests. The earlier figure of 19 valid answers out of 20 did
 
 ## 8. Image storage at $0
 
-**Today.** Three images of 1.8 GB. The free tier is 0.5 GB. At $0.10 per GB a month that is about $0.50 (BELIEVED, from the public price). The cleanup policy
-deletes only images older than 14 days and always keeps 15 versions, which is five images, so storage grows back with new deploys.
+**Today.** Three images of 1.8 GB. The free tier is 0.5 GB. At $0.10 per GB a month that is about $0.50 (BELIEVED, from the public price). Since
+2026-12-29 the cleanup policy keeps three images and deletes older ones after a day (D98.5), so storage no longer grows with new deploys.
 
 | Route | Storage | Risk |
 |---|---|---|
@@ -97,8 +97,6 @@ deletes only images older than 14 days and always keeps 15 versions, which is fi
 | D. Load models from a bucket at start | Lower, not $0 | Slower cold starts, and the runtime account needs a new permission. |
 
 **Recommendation.** Keep three images while the index test runs, because it needs new revisions from a stored image. After that, A is the only practical route to $0.
-
-**Step for GG, optional.** In the Artifact Registry console, open the `triageiq` repository and change `keep-minimum-versions` from 15 to 9 (three images).
 
 ## Waiting, no decision needed yet
 

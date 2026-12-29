@@ -1,8 +1,8 @@
 # Served versus offline: every number in README.md and docs/EVALUATION.md (2026-12-29)
 
-Production: checked 2026-12-30 on revision `triageiq-api-00150-mab`. Line numbers refer to the two files as of this change.
+Production: checked 2026-12-30 on revision `triageiq-api-00150-mab`. Line numbers refer to the two files as merged in #425.
 Status values: served now; served model, old data; earlier configuration (includes the previous index); previous model;
-offline, not served; external limit or config (limits, definitions, parameters). "Changed" means the line differs from main.
+offline, not served; external limit or config (limits, definitions, parameters). "Changed" means #425 changed the line.
 
 Checked when the table was built: every claim number that `scripts/readme_numbers_check.py` counts on either file appears in a
 row for that line, and every number declared in `docs/readme_numbers.json` and `docs/numbers/evaluation.json` is in the table.

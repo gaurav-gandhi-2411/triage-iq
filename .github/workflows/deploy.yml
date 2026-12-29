@@ -126,6 +126,7 @@ jobs:
           # D92.1/D92.4/D92.5 (promoted 2026-10-29, revisions 00104/00106/00108): the retrained
           # vscode classifier, the 2023-26 k8s index and dated resolution evidence. Each loader
           # fails closed (family_v2, k8s v2) or warns once (evidence) if its artifact is absent.
+          # D97.2: k8s serves the 2023-2025 closed-issue median (35.1 d, ADR-0074).
           gcloud run deploy ${{ env.SERVICE_NAME }} \
             --image ${{ env.IMAGE }}:${{ github.sha }} \
             --region ${{ env.GCP_REGION }} \
@@ -141,7 +142,7 @@ jobs:
             --startup-probe="httpGet.path=/health,httpGet.port=8080,timeoutSeconds=10,periodSeconds=10,failureThreshold=30" \
             --service-account ${{ env.RUNTIME_SA }} \
             --update-secrets GROQ_API_KEY=groq-api-key:latest,METRICS_TOKEN=metrics-token:latest \
-            --update-env-vars ENVIRONMENT=prod,TRIAGE_CLEAN_REQUEST_BODY=1,TRIAGE_VSCODE_CLASSIFIER=family_v2,TRIAGE_K8S_INDEX=v2,TRIAGE_RESOLUTION_EVIDENCE=1 \
+            --update-env-vars ENVIRONMENT=prod,TRIAGE_CLEAN_REQUEST_BODY=1,TRIAGE_VSCODE_CLASSIFIER=family_v2,TRIAGE_K8S_INDEX=v2,TRIAGE_RESOLUTION_EVIDENCE=1,TRIAGE_K8S_RECENT_MEDIAN=1 \
             --no-traffic \
             --tag=candidate \
             --quiet

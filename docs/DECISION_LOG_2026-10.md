@@ -1009,3 +1009,17 @@ intent in another form (e.g. a script file); report the exact command and hook o
   (8) #415 is updated with main, and the retrain data for #326 is refreshed.
   (9) Worktrees whose branch is merged and clean are removed without `--force`; `triage-iq-wt-readme` stays.
   (10) The vscode recording starts only after (2) and (4) are settled and GG has chosen the index, with the benchmark cap at 20K a day while it runs.
+
+- **D98. GG decisions of 2026-12-29 (morning).** Standing rules unchanged.
+  (1) The k8s `sig/*` classifier is prepared for serving behind a default-off flag, with no production change: the loader must reproduce the offline
+  evaluation on at least 300 test issues; memory, latency, image size, the UI and API display and every dependent of the k8s component are reported;
+  a no-traffic candidate is compared with production on a fixed sample; the rollout and rollback plan and the re-recording cost are written down.
+  Cutover and re-recording wait for GG.
+  (2) No further issue of the 150-issue set is recorded on gpt-oss-120b until GG decides (1).
+  (3) gpt-oss-20b fallback: finish the 6 remaining vscode issues, diagnose the missing-field and output-limit failures, pre-register one fix before
+  testing it, and re-run the same 30 issues on the model's own quota. The flag stays off.
+  (4) #425: every number is marked as describing production or an offline result, and lines that present an unserved model as the product are fixed.
+  It is not merged by the orchestrator.
+  (5) The Artifact Registry cleanup policy keeps 3 images (applied 2026-12-29).
+  (6) #402 is merged, so the pre-registered Cloud Run index test (#400) runs. No cutover.
+  (7) The uncommitted files in the coldstart, golden, ledger, startup-base and vsx worktrees are listed and traced. Nothing is changed.

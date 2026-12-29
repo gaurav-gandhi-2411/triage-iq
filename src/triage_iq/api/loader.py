@@ -180,15 +180,19 @@ class ModelStore:
                 logger.info("Loading models for %s …", repo)
                 from triage_iq.models.component_classifier import (
                     FamilyV2ArtifactError,
+                    K8sClassifierArtifactError,
                     load_classifier,
                     load_family_v2_classifier,
+                    load_sig_v1_classifier,
                 )
-                # Any: the two loaders return different classes sharing the duck-typed
+                # Any: the loaders return different classes sharing the duck-typed
                 # predict_proba_calibrated/classes_ interface that RepoBundle.classifier holds.
                 clf: Any
                 with _timed(f"{slug}.classifier"):
                     if slug == "microsoft_vscode" and _family_v2_requested():
                         clf = load_family_v2_classifier(models_dir)
+                    elif slug == _K8S_SLUG and _k8s_sig_v1_requested():
+                        clf = load_sig_v1_classifier(models_dir)
                     else:
                         clf = load_classifier(models_dir, slug)
                 with _timed(f"{slug}.detector(bge+faiss)"):
@@ -237,6 +241,8 @@ class ModelStore:
                 logger.info("Loaded %s — OK", repo)
             except FamilyV2ArtifactError:
                 raise  # fail closed: the operator asked for family_v2, never skip or fall back
+            except K8sClassifierArtifactError:
+                raise  # fail closed: the operator asked for sig_v1, never skip or fall back
             except K8sIndexArtifactError:
                 raise  # fail closed: the operator asked for the v2 index, never skip or fall back
             except VscodeIndexArtifactError:
@@ -283,6 +289,18 @@ def _family_v2_requested() -> bool:
         return v == "family_v2"
     # FamilyV2ArtifactError so load_all's per-repo "skip on error" does not swallow it
     raise FamilyV2ArtifactError(f"TRIAGE_VSCODE_CLASSIFIER={v!r}: expected unset or 'family_v2'")
+
+
+def _k8s_sig_v1_requested() -> bool:
+    """TRIAGE_K8S_CLASSIFIER (D98.1): unset/empty = the served pickle; "sig_v1" = the sig/* bundle
+    (kubernetes only). Any other value is a typo and raises rather than silently serving the
+    default."""
+    from triage_iq.models.component_classifier import K8sClassifierArtifactError
+
+    v = os.environ.get("TRIAGE_K8S_CLASSIFIER", "")
+    if v in ("", "sig_v1"):
+        return v == "sig_v1"
+    raise K8sClassifierArtifactError(f"TRIAGE_K8S_CLASSIFIER={v!r}: expected unset or 'sig_v1'")
 
 
 class K8sIndexArtifactError(RuntimeError):

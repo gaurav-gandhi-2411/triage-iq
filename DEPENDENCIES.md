@@ -89,10 +89,12 @@ transformers findings if the dependency refresh becomes reachable sooner; re-che
 - **Suppressed since:** 2026-07-10
 - **CVSS:** 5.3 MEDIUM
 - **Affected package:** `torch` (recorded against `torch==2.11.0`; the lock pins `torch==2.15.0+cpu`
-  since #314; pip-audit skips `+cpu` builds because they are not on PyPI, so this ignore matches
-  nothing and torch is not audited in CI at all. A direct OSV query for torch 2.15.0 on 2026-12-27
-  returned no advisories, and the OSV record for this CVE names only 2.6.0)
-- **Fix version:** none published (`pip-audit` reports no fix version for this advisory)
+  since #314; `pip-audit -r requirements.lock` skips `+cpu` builds because they are not on PyPI, so
+  this ignore matches nothing. torch is audited by a separate CI step, `scripts/audit_local_builds.py`,
+  which checks the public version against OSV, fails if OSV cannot be reached, and has its own dated
+  ignore list, `IGNORED`. On 2026-12-27 OSV listed no advisories for torch 2.15.0)
+- **Fix version:** 2.13.0 (GHSA-rrmf-rvhw-rf47, read from OSV 2026-12-27). The lock is past it, so
+  this ignore can be removed
 
 **Why suppressed:**
 The vulnerability requires calling `torch.jit.script` on a scripted class with a list
@@ -102,9 +104,8 @@ attribute. Checked directly: TriageIQ never calls `torch.jit.script`, `torch.jit
 default `.encode()` inference path used here does not invoke TorchScript compilation
 either. No reachable surface.
 
-**Revisit trigger:** No fix version is currently published upstream — nothing to upgrade
-to. Re-check when PyTorch ships a patched release, or if this codebase ever adds
-TorchScript-based model export/optimization (it does not today).
+**Revisit trigger:** met. The locked torch 2.15.0 includes the 2.13.0 fix; remove the ignore in the
+next `ci.yml` change.
 
 ### PYSEC-2026-2290 — transformers LightGlue model-loading path RCE via `trust_remote_code` override
 

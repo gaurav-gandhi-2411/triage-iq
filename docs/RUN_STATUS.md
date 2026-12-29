@@ -3,6 +3,29 @@
 Single source of truth. Re-read first after any restart. Times in IST unless marked UTC. Newest dated brief first; everything under
 "First run" is history.
 
+## Brief 2026-12-29, written ~10:15 IST
+
+**Outcome (VERIFIED unless marked).** GG's seven items are D98. Items 5 and 7 are done. Items 1 and 4 are ready for GG. Items 3 and 6 wait for Groq tokens. What GG has to
+decide: `docs/OPEN_DECISIONS.md`.
+
+**Production.** `triageiq-api-00150-mab` serves 100%, healthy. #402, #424, #428 and #431 were deployed today; what is served did not change. New flags exist and are off:
+`TRIAGE_K8S_CLASSIFIER` and `TRIAGE_VSCODE_INDEX`.
+
+**1. k8s `sig/*` classifier.** The loader reproduces the October predictions on 1,384 of 1,384 issues. A no-traffic candidate was compared with production.
+Everything is in `docs/K8S_SIG_CLASSIFIER_ROLLOUT_2026-12.md`.
+
+**3. Fallback model.** All 8 incomplete answers lack the same two last fields. The fix is pre-registered (#430) and merged (#431); the flag is off. The last 6 baseline
+issues and then the 30-issue re-run start at 20:17 IST; the re-run ends on 2026-12-30. The baseline uses the old schema and its own folder.
+
+**6. vscode index test (#400).** Stage A: retrieval median 473 ms on v2 against 595 ms, paired difference -89 ms [-144, -38], n = 75, 0 invalid. Memory p99 at most 60%.
+Stage B, the timing of full answers, started at 10:10 and ends on 2026-12-30. Data: `D:\triageiq-data\vscode_index_test_2026-12`. No merge to main while stage B sends
+requests.
+
+**Near miss.** At about 08:58 the orchestrator created a test revision while the deploy of #424 was running. That deploy copied the test settings from the service template,
+among them an unreachable Groq address. It was cancelled before its smoke test and before any traffic moved; the settings were restored and compared with the state
+before, and the deploy was run again. The smoke test would probably have stopped it (BELIEVED). Rule from now on: check that no deploy is running before
+`gcloud run deploy`, and restore clean settings right after the last test revision.
+
 ## Brief 2026-12-28, written ~23:55 IST
 
 **Outcome (VERIFIED unless marked).** Production serves the 35.1-day k8s estimate. Of the ten decisions in D97, all are done except the last part of 3 (6 probe

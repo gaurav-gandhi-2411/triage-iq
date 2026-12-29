@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import groq
+import httpx
 import pytest
 from tests.test_llm_time_budget import _BUDGET_S, _VALID_PLAN_JSON, _Clock
 from tests.test_provider_error_degrade import (
@@ -21,7 +23,11 @@ from tests.test_provider_error_degrade import (
 
 from triage_iq.api import loader
 from triage_iq.model_config import MODEL_PRICES_PER_MTOK, TRIAGE_FALLBACK_MODEL, TRIAGE_MODEL
-from triage_iq.models.triage import PROVIDER_DEGRADED_STATUS
+from triage_iq.models.triage import (
+    _RESPONSE_FORMAT_BY_MODEL,
+    _TRIAGE_PLAN_RESPONSE_FORMAT,
+    PROVIDER_DEGRADED_STATUS,
+)
 
 _FLAG = "TRIAGE_RATE_LIMIT_FALLBACK"
 
@@ -79,6 +85,54 @@ def test_both_models_out_of_daily_quota_fails_fast() -> None:
     assert models == [TRIAGE_MODEL, TRIAGE_FALLBACK_MODEL] and clock.sleeps == []
     assert status == PROVIDER_DEGRADED_STATUS
     assert usage["llm_status_reason"] == "rate_limited_tpd"
+
+
+def _schema_rejection() -> groq.BadRequestError:
+    body = {"error": {"code": "json_validate_failed", "message": "missing properties"}}
+    response = httpx.Response(400, request=httpx.Request("POST", "http://x"), json=body)
+    return groq.BadRequestError("json_validate_failed", response=response, body=body)
+
+
+def _truncated() -> MagicMock:
+    response = _ok_response("{")
+    response.choices[0].finish_reason = "length"
+    return response
+
+
+@pytest.mark.parametrize("failure", [_schema_rejection, _truncated])
+def test_an_unusable_fallback_answer_leaves_the_visitor_with_the_plain_429_result(failure) -> None:
+    def limited() -> Exception:
+        return _rate_limit(_TPD_MSG)
+
+    with_fallback, models, clock, _ = _run([limited(), failure()])
+    without, _, _, _ = _run([limited()], fallback=None)
+    assert models == [TRIAGE_MODEL, TRIAGE_FALLBACK_MODEL] and clock.sleeps == []
+    assert with_fallback == without
+    assert with_fallback[3] == PROVIDER_DEGRADED_STATUS and with_fallback[0].similar_issues
+
+
+def test_only_the_fallback_model_gets_the_reordered_schema() -> None:
+    clock, sent = _Clock(), []
+
+    def create(**kw):
+        sent.append(kw["response_format"])
+        if len(sent) == 1:
+            raise _rate_limit(_TPM_MSG)
+        return _ok_response(_VALID_PLAN_JSON)
+
+    asst = _make_assistant()
+    asst.use_structured_output = True
+    asst.llm_time_budget_s, asst.fallback_model = _BUDGET_S, TRIAGE_FALLBACK_MODEL
+    client = MagicMock()
+    client.chat.completions.create.side_effect = create
+    with patch("groq.Groq", return_value=client), patch("triage_iq.models.triage.time", clock):
+        asst._call_llm_verbose(_signals())
+    assert sent == [_TRIAGE_PLAN_RESPONSE_FORMAT, _RESPONSE_FORMAT_BY_MODEL[TRIAGE_FALLBACK_MODEL]]
+    main, moved = (f["json_schema"]["schema"] for f in sent)
+    assert main == moved | {"required": main["required"]}  # same fields and rules, other order
+    assert sorted(main["required"]) == sorted(moved["required"])
+    assert list(main["properties"])[-1] != "suggested_next_steps"
+    assert list(moved["properties"])[-1] == moved["required"][-1] == "suggested_next_steps"
 
 
 def test_the_fallback_call_gets_only_the_time_that_is_left() -> None:

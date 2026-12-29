@@ -5,6 +5,7 @@ GitHub issue. Uses Groq (llama-3.1-8b-instant) with 2-shot examples and
 Pydantic-validated JSON output.
 """
 
+import copy
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from triage_iq.model_config import (
     MODEL_PRICES_PER_MTOK,
+    TRIAGE_FALLBACK_MODEL,
     TRIAGE_MODEL,
     TRIAGE_PRICE_COMPLETION_PER_MTOK,
     TRIAGE_PRICE_PROMPT_PER_MTOK,
@@ -628,6 +630,23 @@ def _build_triage_plan_response_format() -> dict:
 
 
 _TRIAGE_PLAN_RESPONSE_FORMAT = _build_triage_plan_response_format()
+
+
+def _with_field_last(response_format: dict, field: str) -> dict:
+    """The same strict schema with one top-level field moved to the end."""
+    out = copy.deepcopy(response_format)
+    schema = out["json_schema"]["schema"]
+    schema["properties"][field] = schema["properties"].pop(field)
+    schema["required"] = [f for f in schema["required"] if f != field] + [field]
+    return out
+
+
+#: gpt-oss-20b tends to end its answer after the suggested_next_steps list even in strict mode,
+#: which dropped the two fields behind it (8 of 24 probe answers). With the list last, stopping
+#: there leaves a complete answer (docs/FALLBACK_SCHEMA_ORDER_PREREG_2026-12.md).
+_RESPONSE_FORMAT_BY_MODEL = {
+    TRIAGE_FALLBACK_MODEL: _with_field_last(_TRIAGE_PLAN_RESPONSE_FORMAT, "suggested_next_steps")
+}
 
 
 # ---------------------------------------------------------------------------
@@ -1857,7 +1876,9 @@ class TriageAssistant:
 
         With self.fallback_model set, the first 429 (per-minute or daily) switches the rest of this
         call to that model, at once and inside the same deadline; usage["fallback_model"] then names
-        it. If it is rate limited too, the rules above apply to it."""
+        it. If it is rate limited too, the rules above apply to it. If its answer is unusable
+        (truncated or rejected by the schema), the original 429 is raised, so the caller degrades
+        exactly as it would without a fallback, similar issues included."""
         try:
             from groq import APIConnectionError, APIStatusError, Groq, RateLimitError
         except ImportError as e:
@@ -1871,6 +1892,7 @@ class TriageAssistant:
         backoff = 5.0
         model = self.model
         fallback = getattr(self, "fallback_model", None)
+        rate_limit: BaseException | None = None  # the 429 that switched this call to the fallback
 
         def _remaining() -> float | None:
             return None if deadline is None else deadline - time.monotonic()
@@ -1886,7 +1908,9 @@ class TriageAssistant:
         for attempt in range(6):
             kwargs: dict = {}
             if self.use_structured_output:
-                kwargs["response_format"] = _TRIAGE_PLAN_RESPONSE_FORMAT
+                kwargs["response_format"] = _RESPONSE_FORMAT_BY_MODEL.get(
+                    model, _TRIAGE_PLAN_RESPONSE_FORMAT
+                )
             rem = _remaining()
             if rem is not None:
                 if rem <= 0:
@@ -1921,6 +1945,9 @@ class TriageAssistant:
                 # cached verbatim) and surfaced as groq_tokens_cached in the request metadata.
                 usage["cached_tokens"] = _cached_prompt_tokens(resp.usage)
                 if finish_reason == "length":
+                    if rate_limit is not None:
+                        logger.warning("Fallback model %s: answer truncated", model)
+                        raise rate_limit
                     raise TruncatedCompletionError(
                         completion_tokens=completion_tokens,
                         max_tokens=effective_max_tokens,
@@ -1934,7 +1961,7 @@ class TriageAssistant:
                         "Rate limit on %s (%s): switching to %s",
                         model, _rate_limit_reason(rl_exc), fallback,
                     )
-                    model = fallback
+                    model, rate_limit = fallback, rl_exc
                     continue
                 # A daily quota (TPD/RPD) will not clear within any backoff we could afford
                 # in a request: fail fast instead of sleeping ~108s through 6 attempts before
@@ -1993,6 +2020,9 @@ class TriageAssistant:
                     _sleep_within_budget(backoff, e)
                     backoff = min(backoff * 2, 60.0)
                 elif e.status_code == 400 and error_code == "json_validate_failed":
+                    if rate_limit is not None:
+                        logger.warning("Fallback model %s: answer rejected (%.200s)", model, e)
+                        raise rate_limit from e
                     raise SchemaValidationError(
                         groq_error_code=error_code,
                         detail=str(e),

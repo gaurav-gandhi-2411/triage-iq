@@ -1,6 +1,6 @@
 # Fallback model: why 10 of 24 answers failed, and one fix to test
 
-2026-12-29, D98.3. Written before the fix was coded or tested. The fallback (`TRIAGE_LLM_FALLBACK_MODEL=openai/gpt-oss-20b`) stays off in production
+2026-12-29, D98.3. Written before the fix was coded or tested. The fallback (`TRIAGE_RATE_LIMIT_FALLBACK=1`, which uses gpt-oss-20b) stays off in production
 whatever the result; turning it on is GG's decision.
 
 ## What failed

@@ -172,6 +172,7 @@ class ModelStore:
 
         # Outside the loop: a mistyped flag must raise, not skip a repo.
         recent_median = _flag("TRIAGE_K8S_RECENT_MEDIAN")
+        score_shares = _flag("TRIAGE_PROMPT_SCORE_SHARES")
         fallback_model = TRIAGE_FALLBACK_MODEL if _flag("TRIAGE_RATE_LIMIT_FALLBACK") else None
 
         bundles: dict[str, RepoBundle] = {}
@@ -236,6 +237,7 @@ class ModelStore:
                     resolution_evidence=resolution_evidence,
                     serve_recent_median=recent_median and slug == "kubernetes_kubernetes",
                     fallback_model=fallback_model,
+                    prompt_score_shares=score_shares,
                 )
                 bundles[repo] = RepoBundle(clf, det, pred, train_df, asst)
                 logger.info("Loaded %s — OK", repo)
@@ -271,6 +273,8 @@ def _flag(name: str) -> bool:
     TRIAGE_K8S_RECENT_MEDIAN (ADR-0074, D97.2): k8s serves the 2023-2025 closed-issue median (35.1 d)
     and its fixed interval instead of the training-window median (3.0 d).
     TRIAGE_RATE_LIMIT_FALLBACK (D97.3): a 429 from TRIAGE_MODEL is retried on TRIAGE_FALLBACK_MODEL.
+    TRIAGE_PROMPT_SCORE_SHARES (D99.2): the prompt says that the scores of a softmax classifier
+    (family_v2, sig_v1) sum to 1; the one-vs-rest classifiers keep their text.
     """
     v = os.environ.get(name, "")
     if v in ("", "1"):

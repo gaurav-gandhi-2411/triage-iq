@@ -81,6 +81,47 @@ Schema:
 SYSTEM_PROMPT_PROSE = SYSTEM_PROMPT
 SYSTEM_PROMPT = SYSTEM_PROMPT_PROSE + _SCHEMA_BLOCK
 
+# --- How the classifier's scores are described (D99.2) -----------------------------------------
+# The 47-class one-vs-rest classifiers score each component on its own (ADR-0036/0037), and the
+# text above says so. The family_v2 (vscode) and sig_v1 (k8s) classifiers are softmax models: their
+# scores sum to 1 over all components. The *_SHARES texts describe those. They are used only when
+# TRIAGE_PROMPT_SCORE_SHARES=1 AND the loaded classifier is a softmax model, so the prompt of the
+# one-vs-rest classifiers (and the 64-issue cassette) stays byte-identical.
+_SCORES_INDEPENDENT = """\
+These are independent per-component probabilities, not a single normalized distribution: each score
+answers "does this component apply?" on its own, so it is normal and expected for two or three
+components to score similarly when an issue plausibly touches more than one area — this does not by
+itself mean the classifier is unsure. Weigh these scores together with the issue text and the similar
+issues below, the same way you always would.
+"""
+_SCORES_SHARES = """\
+These scores are shares: over all components they sum to 1, so a higher score for one component means
+lower scores for the others. Close scores mean the classifier is split between those components. The
+three shown can add up to less than 1. Weigh these scores together with the issue text and the similar
+issues below, the same way you always would.
+"""
+_GUIDANCE_INDEPENDENT = """\
+The component classifier in SYSTEM 1 reports independent per-component probabilities, not a single
+normalized distribution, so several components scoring similarly is expected and does not mean the
+classifier is unsure. Weigh it together with the issue text and the similar issues below, the same
+"""
+_GUIDANCE_SHARES = """\
+The component classifier in SYSTEM 1 reports shares that sum to 1 over all components, not
+independent probabilities, so several components scoring similarly means the classifier is split
+between them. Weigh it together with the issue text and the similar issues below, the same
+"""
+
+
+def _swap(text: str, old: str, new: str) -> str:
+    """Replace `old`, which must occur exactly once: a silent no-op would send the wrong text."""
+    if text.count(old) != 1:
+        raise ValueError(f"expected exactly one occurrence, found {text.count(old)}: {old[:60]!r}")
+    return text.replace(old, new)
+
+
+SYSTEM_PROMPT_PROSE_SHARES = _swap(SYSTEM_PROMPT_PROSE, _GUIDANCE_INDEPENDENT, _GUIDANCE_SHARES)
+SYSTEM_PROMPT_SHARES = SYSTEM_PROMPT_PROSE_SHARES + _SCHEMA_BLOCK
+
 
 def build_triage_prompt(
     issue_title: str,
@@ -99,6 +140,7 @@ def build_triage_prompt(
     priority_label: str | None = None,
     priority_proba: dict[str, float] | None = None,
     evidence_block: str = "",
+    score_shares: bool = False,
 ) -> str:
     """Build the user-turn prompt for the triage assistant.
 
@@ -131,6 +173,8 @@ def build_triage_prompt(
         evidence_block: Phase 3b flag 2 (prompt v3). Pre-rendered "RESOLUTION EVIDENCE" block
             (models/resolution_evidence.py) for the top-3 neighbours; "" (default) adds nothing
             and keeps the prompt byte-identical to v2.
+        score_shares: True when the classifier's scores sum to 1 over all components (D99.2);
+            System 1 then says so. False keeps the prompt byte-identical.
         max_body_chars: Cap on the body preview length. Default 800 matches historical
             behavior. Lowered by the token-budget guard (triage.py, Part B) when the
             default-length prompt wouldn't fit Groq's 8,000 TPM ceiling -- shrinking the
@@ -181,6 +225,8 @@ def build_triage_prompt(
         conf = f"(confidence: {resolution_confidence_pct:.0f}%)" if resolution_confidence_pct and resolution_confidence_pct >= 40 else "(low confidence)"
         bucket_line = f"\nBucket estimate: {resolution_bucket} ({desc}) {conf}"
 
+    scores_text = _SCORES_SHARES if score_shares else _SCORES_INDEPENDENT
+
     # Prompt v3 pieces (flags 1+2). All three are "" with both flags off, so the f-string below
     # renders byte-identically to v2 (pinned by tests/test_qp3b_prompt_v3.py and the replay).
     evidence_section = f"\n{evidence_block}\n" if evidence_block else ""
@@ -215,12 +261,7 @@ Body:
 {body_preview}
 
 --- SYSTEM 1: COMPONENT CLASSIFIER (TF-IDF) ---
-These are independent per-component probabilities, not a single normalized distribution: each score
-answers "does this component apply?" on its own, so it is normal and expected for two or three
-components to score similarly when an issue plausibly touches more than one area — this does not by
-itself mean the classifier is unsure. Weigh these scores together with the issue text and the similar
-issues below, the same way you always would.
-Top-3 predictions:
+{scores_text}Top-3 predictions:
 {classifier_lines}
 
 --- SYSTEM 2: SIMILAR ISSUES (BGE retrieval) ---
@@ -535,6 +576,32 @@ Be specific and actionable. Do not hallucinate issue numbers not listed above.
 }""",
         },
     ]
+
+
+#: The clustered example's scores, and the same scores scaled so that they can be shares of 1.
+_CLUSTERED_SCORES = (("0.579", "0.325"), ("0.531", "0.298"), ("0.492", "0.276"))
+
+
+def build_few_shot_examples_shares() -> list[dict]:
+    """The same examples for a classifier whose scores sum to 1 (D99.2).
+
+    Only the clustered example's user turn changes: its text, and its three scores, which add up to
+    1.6 in the original. The answers are untouched."""
+    shots = build_few_shot_examples()
+    turn = shots[6]
+    content = _swap(turn["content"], _SCORES_INDEPENDENT, _SCORES_SHARES)
+    for old, new in _CLUSTERED_SCORES:
+        content = _swap(content, f"(confidence: {old})", f"(confidence: {new})")
+    shots[6] = {**turn, "content": content}
+    return shots
+
+
+def prompt_prefix(score_shares: bool = False) -> tuple[str, list[dict]]:
+    """(system prose, few-shot turns) of the attribution prompt. The one selection that both
+    TriageAssistant and the recorder's prompt hash use."""
+    if score_shares:
+        return SYSTEM_PROMPT_PROSE_SHARES, build_few_shot_examples_shares()
+    return SYSTEM_PROMPT_PROSE, build_few_shot_examples()
 
 
 def build_few_shot_examples() -> list[dict]:

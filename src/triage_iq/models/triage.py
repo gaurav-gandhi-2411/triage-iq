@@ -759,6 +759,8 @@ class TriageAssistant:
     # Phase 3b flag 2: None (class default, flag off, artifact missing, or non-k8s) leaves the
     # prompt without an evidence block.
     resolution_evidence: ResolutionEvidence | None = None
+    # D99.2: False (class default, flag off) keeps the prompt byte-identical.
+    prompt_score_shares: bool = False
 
     def __init__(
         self,
@@ -804,6 +806,10 @@ class TriageAssistant:
         # D97.3: the model called when `model` returns a 429. The loader sets it only when
         # TRIAGE_RATE_LIMIT_FALLBACK=1. None (recorder, eval, scripts): never switch models.
         fallback_model: str | None = None,
+        # D99.2: describe the classifier's scores as shares that sum to 1. Only applies to a
+        # classifier with scores_sum_to_one. The loader sets it only when
+        # TRIAGE_PROMPT_SCORE_SHARES=1. Off: the prompt is unchanged.
+        prompt_score_shares: bool = False,
     ) -> None:
         self.repo = repo
         self.classifier_decides_component = classifier_decides_component
@@ -811,6 +817,7 @@ class TriageAssistant:
         self.resolution_evidence = resolution_evidence
         self.serve_recent_median = serve_recent_median
         self.fallback_model = fallback_model
+        self.prompt_score_shares = prompt_score_shares
         self.llm_time_budget_s = llm_time_budget_s
         # CQR store entry for this repo (loader._load_conformal_adjustments). When present the
         # served interval is the conformal one BEFORE synthesis (ADR-0059 addendum 2026-10-09):
@@ -1212,6 +1219,12 @@ class TriageAssistant:
         clamped_point = min(max(point, new_lo), new_hi)
         return clamped_point, new_lo, new_hi, True, clamped_point != point
 
+    def _score_shares(self) -> bool:
+        """Whether this assistant's prompt describes the classifier's scores as shares (D99.2)."""
+        return self.prompt_score_shares and (
+            getattr(self.classifier, "scores_sum_to_one", False) is True
+        )
+
     def _collect_signals(self, issue: pd.Series) -> dict:
         from triage_iq.prompts.triage_prompt import build_triage_prompt
 
@@ -1357,7 +1370,7 @@ class TriageAssistant:
 
         # Prompt v3 (docs/QP3B_DESIGN_2026-10.md). prompt_extra stays empty with both flags off,
         # so the prompt is byte-identical to v2 (C1).
-        prompt_extra: dict = {}
+        prompt_extra: dict = {"score_shares": True} if self._score_shares() else {}
         priority_pred = None
         if self.priority_model is not None:
             try:
@@ -1479,11 +1492,11 @@ class TriageAssistant:
         from triage_iq.prompts.triage_prompt import (
             SYSTEM_PROMPT,
             SYSTEM_PROMPT_LEGACY,
-            SYSTEM_PROMPT_PROSE,
+            SYSTEM_PROMPT_SHARES,
             attribution_prompt_enabled,
-            build_few_shot_examples,
             build_few_shot_examples_legacy,
             build_triage_prompt,
+            prompt_prefix,
         )
 
         # ADR-0020: attribution prompt ON by default since 2026-09-23 (was opt-in) -- the eval
@@ -1496,10 +1509,13 @@ class TriageAssistant:
             # structurally. Omit it from the prompt in that case; _groq_completion re-adds it
             # if structured output gets disabled mid-call (schema rejection fallback), since
             # the regex-extract path has no structural enforcement of its own.
-            system_prompt = SYSTEM_PROMPT_PROSE if self.use_structured_output else SYSTEM_PROMPT
+            shares = self._score_shares()
+            system_prompt, few_shots = prompt_prefix(shares)
+            if not self.use_structured_output:
+                system_prompt = SYSTEM_PROMPT_SHARES if shares else SYSTEM_PROMPT
         else:
             system_prompt = SYSTEM_PROMPT_LEGACY
-        few_shots = build_few_shot_examples() if _include_attribution else build_few_shot_examples_legacy()
+            few_shots = build_few_shot_examples_legacy()
 
         messages = [{"role": "system", "content": system_prompt}]
         messages.extend(few_shots)

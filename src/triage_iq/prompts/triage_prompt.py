@@ -585,14 +585,17 @@ _CLUSTERED_SCORES = (("0.579", "0.325"), ("0.531", "0.298"), ("0.492", "0.276"))
 def build_few_shot_examples_shares() -> list[dict]:
     """The same examples for a classifier whose scores sum to 1 (D99.2).
 
-    Only the clustered example's user turn changes: its text, and its three scores, which add up to
-    1.6 in the original. The answers are untouched."""
+    Only the clustered example changes: its text, its three scores (they add up to 1.6 in the
+    original), and the score its answer quotes."""
     shots = build_few_shot_examples()
     turn = shots[6]
     content = _swap(turn["content"], _SCORES_INDEPENDENT, _SCORES_SHARES)
     for old, new in _CLUSTERED_SCORES:
         content = _swap(content, f"(confidence: {old})", f"(confidence: {new})")
     shots[6] = {**turn, "content": content}
+    old, new = _CLUSTERED_SCORES[0]
+    quoted = '"component_confidence": '
+    shots[7] = {**shots[7], "content": _swap(shots[7]["content"], quoted + old, quoted + new)}
     return shots
 
 

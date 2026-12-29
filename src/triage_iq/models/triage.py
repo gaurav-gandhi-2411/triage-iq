@@ -1220,9 +1220,15 @@ class TriageAssistant:
         return clamped_point, new_lo, new_hi, True, clamped_point != point
 
     def _score_shares(self) -> bool:
-        """Whether this assistant's prompt describes the classifier's scores as shares (D99.2)."""
-        return self.prompt_score_shares and (
-            getattr(self.classifier, "scores_sum_to_one", False) is True
+        """Whether this assistant's prompt describes the classifier's scores as shares (D99.2).
+
+        Never with the legacy prompt: its frozen system text and examples call them independent."""
+        from triage_iq.prompts.triage_prompt import attribution_prompt_enabled
+
+        return (
+            self.prompt_score_shares
+            and getattr(self.classifier, "scores_sum_to_one", False) is True
+            and attribution_prompt_enabled()
         )
 
     def _collect_signals(self, issue: pd.Series) -> dict:

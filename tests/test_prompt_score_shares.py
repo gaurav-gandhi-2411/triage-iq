@@ -4,6 +4,7 @@ the recorded cassette is pinned by tests/test_prompt_config_parity.py). Network-
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -33,15 +34,18 @@ def _asst(repo: str, on: bool, softmax: bool):
     return a
 
 
-def _sent(asst) -> list[dict]:
+def _sent(asst, body: str | None = None) -> list[dict]:
     """The messages the assistant sends for one issue (Groq client mocked)."""
+    signals = asst._collect_signals(_issue())
+    if body is not None:
+        signals["_body"] = body
     client = MagicMock()
     resp = MagicMock()
     resp.choices = [MagicMock(message=MagicMock(content="{}"), finish_reason="stop")]
     resp.usage = MagicMock(prompt_tokens=100, completion_tokens=10)
     client.chat.completions.create.return_value = resp
     with patch("groq.Groq", return_value=client):
-        asst._call_llm_verbose(asst._collect_signals(_issue()))
+        asst._call_llm_verbose(signals)
     return client.chat.completions.create.call_args_list[0].kwargs["messages"]
 
 
@@ -67,10 +71,19 @@ def test_prompt_is_unchanged_when_off_or_one_vs_rest(on: bool, softmax: bool) ->
     assert INDEPENDENT in got[-1]["content"] and SHARES not in got[-1]["content"]
 
 
-def test_shorter_retry_prompt_keeps_the_shares_text() -> None:
-    # The token guard rebuilds the user turn from signals["_prompt_extra"].
-    signals = _asst(K8S, on=True, softmax=True)._collect_signals(_issue())
-    assert signals["_prompt_extra"]["score_shares"] is True
+@pytest.mark.parametrize("on", [True, False])
+def test_shorter_retry_prompt_keeps_the_same_text(monkeypatch: pytest.MonkeyPatch, on: bool) -> None:
+    # Report too many tokens for the first prompt only, so that the token guard rebuilds the user turn.
+    sizes = iter([7900])
+    monkeypatch.setattr(triage, "_estimate_prompt_tokens", lambda m: next(sizes, 3000))
+    last = _sent(_asst(K8S, on, softmax=True), body="MARKER " + "x" * 900)[-1]["content"]
+    assert "MARKER" in last, "the prompt was not rebuilt from the signals"
+    assert (SHARES in last, INDEPENDENT in last) == (on, not on)
+
+
+def test_legacy_prompt_never_mixes_both_texts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_PROMPT_INCLUDE_ATTRIBUTION", "0")
+    assert _sent(_asst(K8S, on=True, softmax=True)) == _sent(_asst(K8S, on=False, softmax=True))
 
 
 def test_schema_is_in_the_prompt_when_structured_output_is_off() -> None:
@@ -82,10 +95,12 @@ def test_schema_is_in_the_prompt_when_structured_output_is_off() -> None:
 
 def test_only_the_clustered_example_changes_and_its_scores_can_be_shares() -> None:
     old, new = tp.build_few_shot_examples(), tp.build_few_shot_examples_shares()
-    assert [i for i, (a, b) in enumerate(zip(old, new, strict=True)) if a != b] == [6]
+    assert [i for i, (a, b) in enumerate(zip(old, new, strict=True)) if a != b] == [6, 7]
     for turn in new[::2]:
         scores = [float(x) for x in re.findall(r"\(confidence: ([\d.]+)\)", turn["content"])]
         assert len(scores) == 3 and sum(scores) <= 1 and scores == sorted(scores, reverse=True)
+    # `scores` is now the clustered example's, the one whose answer quotes a shown score
+    assert json.loads(new[7]["content"])["component_confidence"] == scores[0]
 
 
 def test_swap_refuses_a_missing_or_repeated_anchor() -> None:

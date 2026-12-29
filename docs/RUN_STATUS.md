@@ -3,6 +3,30 @@
 Single source of truth. Re-read first after any restart. Times in IST unless marked UTC. Newest dated brief first; everything under
 "First run" is history.
 
+## Brief 2026-12-28, written ~23:55 IST
+
+**Outcome (VERIFIED unless marked).** Production serves the 35.1-day k8s estimate. Of the ten decisions in D97, all are done except the last part of 3 (6 probe
+issues and most judge scores) and 10 (waits for GG's index choice). What GG has to decide: `docs/OPEN_DECISIONS.md`.
+
+**Production.** `triageiq-api-00132-fih` serves 100% (main at `2d4727b`). `TRIAGE_K8S_RECENT_MEDIAN=1` was promoted on `00128-bat` after comparing it with
+`00126-cos`: three k8s issues returned 35.0954 days with basis `constant_cqr`, one vscode issue kept its point and interval, the classes were the same, none was
+degraded. The first request on the new instance took 16.2 s, later ones 3.1 to 5.2 s. Two later deploys kept the flag. Rollback: `00130-fub` (flag on) or
+`00126-cos` (flag off), then remove the variable as described below.
+
+**Production and the CI cassette differ** on the k8s estimate until the 150-issue recording is complete and becomes the CI set.
+
+**`k8s-143136`** counts as a failure in every metric, n = 75 (#423). Both recording attempts ended at the 2,048-token limit. Production answered the same issue in
+full on 2026-12-28, so the overrun does not happen every time.
+
+**Fallback model.** Merged, off (#422). gpt-oss-20b gave a usable answer for 14 of 24 issues so far. The rest runs when its daily allowance frees up,
+from about 19:45 IST on 2026-12-29.
+
+**Images.** Five old images deleted, three kept. The repository showed 14,178 MB before; Google had not updated the figure when this was written
+(expected about 5,400 MB).
+
+**Daily collection** runs from Windows Task Scheduler at 13:30 ("TriageIQ collection"); result log `D:\triageiq-data\logs\scheduled_collection.log`. It runs only
+while GG is logged in, and catches up on a missed start.
+
 ## Enabling `TRIAGE_K8S_RECENT_MEDIAN` (D97.2): plan and rollback, written before the change
 
 **Checked first (zero tokens, 2026-12-27).** Flag off: every signal and prompt equals main on 150 of 150 issues. Flag on: all 74 recorded k8s answers replay,

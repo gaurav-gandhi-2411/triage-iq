@@ -3,7 +3,7 @@
     "name": "keep-minimum-versions",
     "action": {"type": "Keep"},
     "mostRecentVersions": {
-      "keepCount": 15
+      "keepCount": 9
     }
   },
   {
@@ -11,7 +11,7 @@
     "action": {"type": "Delete"},
     "condition": {
       "tagState": "any",
-      "olderThan": "1209600s"
+      "olderThan": "86400s"
     }
   }
 ]

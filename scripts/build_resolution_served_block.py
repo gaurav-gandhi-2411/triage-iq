@@ -58,14 +58,18 @@ def build() -> dict:
     tail = _load("k8s_gain_tail.json")["tails"]["top_20pct_by_true_resolution"]
     return {
         "point_estimate": {
-            "served": "train_median",
+            "served": "median of past resolution times (vscode: training window; "
+            "kubernetes: 2023-2025 closed issues)",
             "decision": "owner decision D7, 2026-10-08 (ADR-0064); k8s constant changed by G3 (D88)",
-            "definition": "median(resolution_hours of the training set) / 24, the same naive "
-            "baseline the published comparison uses (vscode: the training-window median; k8s: "
-            "the 2023-2025 closed-issue median, 35.0954 d, pinned in models/resolution.py)",
-            "why": "The learned point estimate has a worse median absolute error than the "
-            "training-window median in both repos; it is not served. The learned parts that stay "
-            "are the k8s bucket classifier and the conformal intervals.",
+            "definition": "vscode: median(resolution_hours of the training window) / 24. "
+            "kubernetes: the 2023-2025 closed-issue median, 35.0954 d, pinned in "
+            "models/resolution.py.",
+            "why": "The learned point estimate is not served. vscode: its median absolute error "
+            "is worse than the training-window median's. kubernetes: on the 2014-2016 test its "
+            "median absolute error was worse than the previous 3.04 d median's; the served point "
+            "is now the 2023-2025 closed-issue median (G3, D88), not significantly different from "
+            "3.04 d on validation median error. The learned parts that stay are the kubernetes "
+            "bucket classifier and the vscode conformal interval.",
         },
         "provenance": {
             "k8s_metrics": "reports/served_k8s_metrics.json at " + k["git_sha_at_run"][:7],
@@ -147,12 +151,21 @@ def build() -> dict:
                     "coverage_cqr_v2_heldout": k["cqr_v2"]["holdout"]["hold_v2_q_wilson"][0],
                     "coverage_cqr_v2_heldout_ci95": k["cqr_v2"]["holdout"]["hold_v2_q_wilson"][1:],
                     "n_heldout": k["cqr_v2"]["holdout"]["n_hold"],
-                    "split": "chronological 30/70 split by created_at of the ADR-0041 re-split temporal test "
-                    "(897 calibration / 2,095 held-out); applies to the previous interval",
+                    "split": "PREVIOUS interval, not served since 2026-12-28: the coverage and n in "
+                    "this table are for it (chronological 30/70 split by created_at of the ADR-0041 "
+                    "re-split temporal test, 897 calibration / 2,095 held-out). The served fixed "
+                    "interval covers "
+                    f"{g3['validation']['censored_aware_coverage_bounds_all'][0]:.1%} to "
+                    f"{g3['validation']['censored_aware_coverage_bounds_all'][1]:.1%} "
+                    "(censoring-aware bounds, 2023-2025 validation, ADR-0074). Served MAE / median "
+                    "AE are from that validation window; the learned-model and bucket figures are "
+                    "from the 2014-2016 test, so the two are not comparable",
                 },
                 "unchanged_by_d7": {
                     "interval_lo_hi_bit_identical": d7[K8S]["lo_hi_bit_identical"],
                     "bucket_identical": d7[K8S]["bucket_identical"],
+                    "note": "Describes the D7 change (2026-10-08) only. The kubernetes interval "
+                    "changed afterwards (G3, served since 2026-12-28).",
                 },
             },
             VSCODE: {

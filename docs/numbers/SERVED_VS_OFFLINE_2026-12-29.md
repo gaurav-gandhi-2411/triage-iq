@@ -199,3 +199,29 @@ The other `docs/numbers/*.json` manifests describe other documents and are outsi
 | 11 ; 4,226 | EVAL:102 | thousands of labelled issues; previous vscode share | previous model | `docs/architecture/adr/0056-eval-gold-taxonomy-broader-than-classifier-label-space.md` | yes |
 | 6,710 | EVAL:102 | served k8s classifier labelled issues | served now | `docs/architecture/adr/0056-eval-gold-taxonomy-broader-than-classifier-label-space.md` | yes |
 | 47 | README:76 | number of classes of the served k8s classifier | served now | `reports/classifier_old_vs_new_paired_2026-09-23.json` | no |
+
+## reports/eval_summary.json (public at `GET /eval/summary`), one row per block and repo
+
+| block | repo | what it holds | status | source report |
+|---|---|---|---|---|
+| `leakage.removal_reason`, `prior_metrics_invalidated` | both | leakage correlation and fill rates; retracted improvement figures | earlier configuration (retracted) | ADR-0009 |
+| `leakage.honest_metrics.k8s` | kubernetes | 2026-05-30 retrain: MAE, naive MAE, raw interval coverage | earlier configuration | `reports/w6_resolution_diagnosis.json` |
+| `leakage.honest_metrics.vscode` | vscode | 2026-05-30 retrain: MAE, naive MAE, raw coverage, bucket delta | earlier configuration | `reports/w6_resolution_diagnosis.json` |
+| `leakage.deployment` | vscode | deployment-correction dates and one before/after example | earlier configuration | ADR-0009 |
+| `calibration.repos.kubernetes_kubernetes` | kubernetes | temperature, test and eval-set ECE of the served classifier | served model, old data | `reports/multilabel_classifier_final_training.json`, `eval/test_invariants.py` |
+| `calibration.repos.microsoft_vscode` | vscode | the same for the classifier replaced on 2026-10-29 | previous model | `reports/multilabel_classifier_final_training.json`, `eval/test_invariants.py` |
+| `calibration.previous_classifier` | both | the retired 28/35-class classifier | previous model | ADR-0004 |
+| `judge.per_repo`, `judge.overall` | vscode | committed CI judge baseline of 2026-10-11 | earlier configuration | `reports/eval_baseline.json` |
+| `judge.per_repo`, `judge.overall` | kubernetes | committed CI judge baseline of 2026-10-11 | earlier configuration | `reports/eval_baseline.json` |
+| `reranker` | pooled | rejected cross-encoder test | offline, not served | `reports/phase2_robustness.json` |
+| `conformal.by_repo` | kubernetes | model Q10/Q90 + CQR v2 coverage and widths | previous model | `reports/cqr_conformal_adjustments_v2.snapshot.json` |
+| `conformal.by_repo` | vscode | served interval coverage and widths, April 2026 window | served now | `reports/vscode_naive_serving_eval.json`, `reports/cqr_conformal_adjustments_v2.snapshot.json` |
+| `conformal.by_repo.*.stored_calibration_pre_recentring` | vscode | coverage before the interval was re-centred | earlier configuration | `reports/cqr_conformal_adjustments_v2.snapshot.json` |
+| `resolution_served`: `served_point_days`, `served` | kubernetes | 35.10 d point scored on 2023-2025 validation | served now | `reports/k8s_constant_35d_calibration.json` |
+| `resolution_served`: `n_test`, `previous_served` | kubernetes | previous 3.04 d point on the 2014-2016 test | earlier configuration | `reports/served_k8s_metrics.json` |
+| `resolution_served`: `learned_model_not_served` | kubernetes | learned model on the 2014-2016 test | offline, not served | `reports/served_k8s_metrics.json`, `reports/k8s_gain_tail.json` |
+| `resolution_served`: `bucket` | kubernetes | bucket classifier on the 2014-2016 test | served model, old data | `reports/served_k8s_metrics.json` |
+| `resolution_served`: `interval` (`lower_days`, `upper_days`, `coverage_validation_*`) | kubernetes | served fixed interval | served now | `reports/k8s_constant_35d_calibration.json` |
+| `resolution_served`: `interval` (`coverage_raw_full_test`, `coverage_cqr_v2_heldout*`, `n_heldout`) | kubernetes | previous interval | previous model | `reports/served_k8s_metrics.json` |
+| `resolution_served`: `served`, `bucket`, `interval` | vscode | served median, bucket prior, interval (April 2026 window) | served now | `reports/vscode_naive_serving_eval.json`, `reports/d7_resolution_before_after.json` |
+| `resolution_served`: `learned_model_not_served` | vscode | learned model, April 2026 window | offline, not served | `reports/vscode_naive_serving_eval.json`, `reports/d7_resolution_before_after.json` |

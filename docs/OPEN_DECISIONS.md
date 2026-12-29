@@ -1,60 +1,56 @@
 # Decisions waiting on GG
 
-As of 2026-12-28 (night), most important first. The ten decisions of 2026-12-27 are recorded as D97 in `docs/DECISION_LOG_2026-10.md`; what was done
-about them is in `docs/RUN_STATUS.md`. VERIFIED means checked on that date or read from the named file. BELIEVED means inferred.
+As of 2026-12-29, most important first. GG's instructions of that morning are recorded as D98 in `docs/DECISION_LOG_2026-10.md`. VERIFIED means checked on that date
+or read from the named file. BELIEVED means inferred.
 
 | # | Decision | Recommendation | Blocks |
 |---|---|---|---|
-| 1 | #402, both vscode indexes in the image | Merge | The index test, then the vscode recording |
-| 2 | k8s answers are scored against labels production does not predict | Report k8s component match as not measurable for now | A fair component number in the 150-issue gate |
-| 3 | #425, public text for the 35.1-day estimate | Merge | README and `/eval/summary` still say 3.04 days |
-| 4 | #424, the flag in `deploy.yml` | Merge | Nothing; a recreated service would lose the flag |
+| 1 | Serve the k8s `sig/*` classifier | Yes, before any baseline | A fair k8s component score; further 150-issue recording on gpt-oss-120b |
+| 2 | Let the web page fix be pushed, then merge #425 | Yes, in that order | README and `/eval/summary` still say 3.04 days |
+| 3 | vscode index v2 | Wait for the full-answer timing | The vscode recording |
+| 4 | #429, repo copy of the image policy | Merge | Nothing; the live policy is already set |
 | 5 | #415, torch audit in CI | Merge | Nothing; torch is unaudited until then |
 | 6 | #326, monthly vscode retrain | Merge | Keeping the vscode classifier current |
-| 7 | Second model on a Groq limit | Leave it off; decide after the last results | Nothing |
-| 8 | Image storage at $0 | Keep three images for now | Nothing; about $0.50 a month |
+| 7 | gpt-oss-20b on a Groq limit | Leave it off until the fix is tested | Nothing |
+| 8 | Image storage at $0 | Decide after the index test | Nothing; about $0.70 a month |
 
-## 1. #402: put both vscode indexes in the image
+## 1. Serve the k8s `sig/*` classifier
 
-**State.** Updated with `main`. `eval-gate.yml` now downloads the two index folders, which was why its checks failed. Old images are deleted.
+Production predicts `area/*` names, while the gold labels are `sig/*`, so k8s component match is 0 of 74 whatever the model does. The `sig/*` model is ready behind a
+flag that is off and was tested on Cloud Run without traffic. Evidence, rollout and rollback: `docs/K8S_SIG_CLASSIFIER_ROLLOUT_2026-12.md`.
 
-**Why v2 is worth testing** (`docs/QP_VSCODE_INDEX_V2_RESULTS_2026-11.md`, 1,705 duplicate queries): it finds the original issue in the top 5 for 30.8%
-[28.7, 33.0] of queries, against 3.5% [2.7, 4.4] with the served index. On the 65 queries both can answer it is worse, 30 against 45.
+**Cost.** All 75 k8s issues have to be recorded again: about 475,000 tokens, 3 to 4 days.
 
-**Effect of merging.** One deploy, with about 0.5 GB more per image. What is served does not change.
+**Steps for GG.**
+1. Reply that the cutover may go ahead.
+2. Upload the model file with the command in the rollout plan.
+3. Approve the shipping PR, which changes two workflow files.
 
-**Step for GG.** Mark #402 ready and merge it. The orchestrator then runs the pre-registered test of latency and memory (#400) and reports. It uses about 220,000
-Groq tokens. No cutover follows without GG.
+## 2. The web page fix, then #425
 
-## 2. The k8s labels in the 150-issue set
+#425 publishes the 35.1-day estimate and marks every number as served or not. With today's web page, the Eval page would then print "+-46%", because the page
+subtracts errors from two different time windows. The fix is committed locally in `triage-iq-ui`, on `fix/eval-served-resolution-wording`. A hook stops this session from
+pushing to that repository.
 
-**Evidence (VERIFIED).** 72 of the 74 recorded k8s issues have a `sig/*` gold label and the other 2 have `other`. Production's k8s classifier predicts `area/*`
-names such as `kubectl` or `apiserver`. Exact match is therefore 0 of 74, and would be 0 for any model. ADR-0067 chose `sig/*` as the target, and the classifier
-trained on it (95.4% top-3) was never put into production.
+**Steps for GG.**
+1. In a session started in `triage-iq-ui`, push the branch and open a PR with the text in `D:\triageiq-data\pending_ui_pr\pr.md`. Merge it.
+2. Mark #425 ready and merge it. It triggers one deploy.
 
-**Why it matters.** The 150-issue gate would show 0% for k8s components, and the judge sees the same `sig/*` gold when it scores the component.
+## 3. vscode index v2
 
-| Option | Cost |
-|---|---|
-| Report it as not measurable for k8s | None. The gap stays visible. |
-| Serve the `sig/*` classifier | It changes every k8s prompt, so all 75 answers have to be recorded again (3 to 4 days of tokens). |
-| Map `area/*` to `sig/*` for scoring | A mapping has to be written and agreed before any scoring. |
+**Quality** (`docs/QP_VSCODE_INDEX_V2_RESULTS_2026-11.md`, 1,705 duplicate queries): it finds the original issue in the top 5 for 30.8% [28.7, 33.0] of queries, against
+3.5% [2.7, 4.4] with the served index. On the 65 queries both can answer it is worse, 30 against 45.
 
-**Recommendation.** The first now. The second is the real fix. If GG wants it, it should come before the baseline, so the k8s half is recorded only once more.
+**Cloud Run test (#400), stage A, 2026-12-29 (VERIFIED).** Retrieval is faster: median 473 ms against 595 ms, paired difference -89 ms [-144, -38], 75 issues. Memory
+peaked at 60% against 40%; the limit is 85%. The timing of full answers (stage B) needs two days of Groq tokens. Nothing for GG to do yet.
 
-**Step for GG.** Reply with the option.
+## 4. #429: repo copy of the image policy
 
-## 3. #425: public text for the 35.1-day estimate
-
-Production has served it since 2026-12-28. The number check passes (221 numbers, 0 uncovered). **Step for GG.** Mark ready and merge. It triggers one deploy.
-
-## 4. #424: the flag in `deploy.yml`
-
-Deploys already keep the flag; the last two did (VERIFIED). **Step for GG.** Mark ready and merge. It triggers one deploy.
+The live policy keeps three images since 2026-12-29 (D98.5). The PR makes the file and its notes match. **Step for GG.** Mark ready and merge. No deploy.
 
 ## 5. #415: audit torch in CI
 
-Up to date with `main`. A long OSV outage would block merges until a rerun. **Step for GG.** Mark ready and merge.
+A long OSV outage would block merges until a rerun. **Step for GG.** Mark ready and merge.
 
 ## 6. #326: monthly vscode retrain
 
@@ -75,19 +71,21 @@ The data was refreshed on 2026-12-28: 114,483 issues, up to that day. The workfl
 | Usable answer | 7 of 15 | 7 of 9 |
 | Left out required fields | 6 | 2 |
 | Ran out of output tokens | 2 | 0 |
-| Component exact match | not measurable, see 2 | 6 of 9 |
+| Component exact match | not measurable, see 1 | 6 of 9 |
+| Judge score of usable answers, of 15 | 12.43, against 12.71 for gpt-oss-120b on the same 7 | 12.43, no gpt-oss-120b answers to compare |
 
-The last 6 vscode issues need the next daily allowance. Judge scores exist for 3 k8s issues only (20b 14, 14, 12; 120b 14, 14, 13), too few to conclude anything.
+All 8 incomplete answers lack the same last two fields. One fix is pre-registered in `docs/FALLBACK_SCHEMA_ORDER_PREREG_2026-12.md` and built in #431; it has not been
+tested on Groq yet.
 
-**Reading.** A failed fallback gives the same signals-only answer as today, so switching it on would not make a limited request worse. It would help only
-about half of k8s requests. The earlier figure of 19 valid answers out of 20 did not hold up here.
+**Correction.** An earlier version said that switching the fallback on would not make a limited request worse. As built in #422 it would: when the fallback also fails,
+the visitor loses the list of similar issues that they get today. #431 fixes that too.
 
-**Recommendation.** Leave it off until the last results are in. Nothing for GG to do yet.
+**Recommendation.** Leave it off until the 30 issues have been run again with the fix. Nothing for GG to do yet.
 
 ## 8. Image storage at $0
 
-**Today.** Three images of 1.8 GB. The free tier is 0.5 GB. At $0.10 per GB a month that is about $0.50 (BELIEVED, from the public price). The cleanup policy
-deletes only images older than 14 days and always keeps 15 versions, which is five images, so storage grows back with new deploys.
+**Today.** 12.7 GB after the day's deploys and test images (VERIFIED). The daily cleanup should bring it to three images, at most 7.5 GB, about $0.70 a month (BELIEVED:
+$0.10 per GB above a free 0.5 GB, from the public price). Since #402 an image is 2.5 GB instead of 1.8 GB.
 
 | Route | Storage | Risk |
 |---|---|---|
@@ -96,12 +94,10 @@ deletes only images older than 14 days and always keeps 15 versions, which is fi
 | C. Shrink the image below 0.5 GB | $0 | Not realistic with the models, indexes and torch inside. |
 | D. Load models from a bucket at start | Lower, not $0 | Slower cold starts, and the runtime account needs a new permission. |
 
-**Recommendation.** Keep three images while the index test runs, because it needs new revisions from a stored image. After that, A is the only practical route to $0.
-
-**Step for GG, optional.** In the Artifact Registry console, open the `triageiq` repository and change `keep-minimum-versions` from 15 to 9 (three images).
+**Recommendation.** Keep three images while the index test runs. After it, remove the index that lost from the image, then choose between a small monthly cost and A.
 
 ## Waiting, no decision needed yet
 
-- **The vscode recording** starts after GG has chosen the index (after 1). Benchmarks stay capped at 20,000 tokens a day while it runs.
+- **The vscode recording** starts after GG has chosen the index (3) and has decided 1. Benchmarks stay capped at 20,000 tokens a day while it runs.
 - **2027-02-20:** the ignore for CVE-2026-92786 (lightgbm) expires; see issue #411.
-- **Mid-February 2027 (BELIEVED):** the k8s confirmation set reaches 500 labelled issues.
+- **About 2027-02-20 (BELIEVED):** the k8s confirmation set reaches 500 labelled issues. It had 216 on 2026-12-29.

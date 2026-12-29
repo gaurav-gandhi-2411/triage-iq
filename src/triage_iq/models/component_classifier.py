@@ -333,35 +333,85 @@ class FamilyV2Classifier:
         return np.array(self.classes)
 
 
-def load_family_v2_classifier(models_dir: str | Path) -> FamilyV2Classifier:
-    """Load the family_v2 bundle, failing closed (FamilyV2ArtifactError) on any doubt.
+def _load_verified_bundle(
+    models_dir: str | Path,
+    filename: str,
+    model_kind: str,
+    label: str,
+    error: type[RuntimeError],
+) -> dict:
+    """Unpickle models_dir/filename only after its sha256 matches MANIFEST.sha256.
 
     The expected sha256 comes from models_dir/MANIFEST.sha256 (exactly one line for the bundle
-    file name); a missing manifest, a missing line, a missing file or a hash mismatch all raise.
-    The hash is checked BEFORE the file is unpickled.
+    file name); a missing manifest, a missing line, a missing file, a hash mismatch or a wrong
+    model_kind all raise `error`. The hash is checked BEFORE the file is unpickled.
     """
     models_dir = Path(models_dir)
-    manifest, path = models_dir / "MANIFEST.sha256", models_dir / FAMILY_V2_FILENAME
+    manifest, path = models_dir / "MANIFEST.sha256", models_dir / filename
     try:
         lines = manifest.read_text(encoding="utf-8").splitlines()
     except OSError as e:
-        raise FamilyV2ArtifactError(f"family_v2 requested but {manifest} is unreadable") from e
+        raise error(f"{label} requested but {manifest} is unreadable") from e
     parts = [ln.split(None, 1) for ln in lines]
     expected = [
-        p[0].lower() for p in parts if len(p) == 2 and p[1].strip().endswith("/" + FAMILY_V2_FILENAME)
+        p[0].lower() for p in parts if len(p) == 2 and p[1].strip().endswith("/" + filename)
     ]
     if len(expected) != 1:
-        raise FamilyV2ArtifactError(
-            f"family_v2 requested but {manifest} has {len(expected)} entries for "
-            f"{FAMILY_V2_FILENAME} (need exactly 1)"
+        raise error(
+            f"{label} requested but {manifest} has {len(expected)} entries for "
+            f"{filename} (need exactly 1)"
         )
     try:
         actual = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as e:
-        raise FamilyV2ArtifactError(f"family_v2 requested but cannot read {path}") from e
+        raise error(f"{label} requested but cannot read {path}") from e
     if actual != expected[0]:
-        raise FamilyV2ArtifactError(f"{path.name} sha256 {actual} != MANIFEST {expected[0]}")
+        raise error(f"{path.name} sha256 {actual} != MANIFEST {expected[0]}")
     bundle = joblib.load(path)
-    if bundle.get("model_kind") != FAMILY_V2_MODEL_KIND:
-        raise FamilyV2ArtifactError(f"{path.name} model_kind {bundle.get('model_kind')!r}")
-    return FamilyV2Classifier(bundle)
+    if bundle.get("model_kind") != model_kind:
+        raise error(f"{path.name} model_kind {bundle.get('model_kind')!r}")
+    return bundle
+
+
+def load_family_v2_classifier(models_dir: str | Path) -> FamilyV2Classifier:
+    """Load the family_v2 bundle, failing closed (FamilyV2ArtifactError) on any doubt."""
+    return FamilyV2Classifier(
+        _load_verified_bundle(
+            models_dir,
+            FAMILY_V2_FILENAME,
+            FAMILY_V2_MODEL_KIND,
+            "family_v2",
+            FamilyV2ArtifactError,
+        )
+    )
+
+
+# --- kubernetes sig/* bundle (D98.1, ADR-0067) --------------------------------------------------
+
+SIG_V1_FILENAME = "component_classifier_kubernetes_kubernetes_sig_v1_2026-10-20.joblib"
+SIG_V1_MODEL_KIND = "tfidf_lr_k8s_sig_v1"
+
+
+class K8sClassifierArtifactError(RuntimeError):
+    """TRIAGE_K8S_CLASSIFIER is unusable: bad value, or a bundle that fails verification.
+
+    Raised (never swallowed) at startup, for the same reason as FamilyV2ArtifactError.
+    """
+
+
+def load_sig_v1_classifier(models_dir: str | Path) -> FamilyV2Classifier:
+    """Load the kubernetes sig/* bundle, failing closed (K8sClassifierArtifactError).
+
+    Same interface and text recipe as family_v2, so it reuses FamilyV2Classifier. Unlike the
+    vscode bundle, this model is trained on an `other` class (ADR-0067: the sig/* labels below the
+    support threshold), so `other` can appear in the top-3. It is deliberately not suppressed.
+    """
+    return FamilyV2Classifier(
+        _load_verified_bundle(
+            models_dir,
+            SIG_V1_FILENAME,
+            SIG_V1_MODEL_KIND,
+            "sig_v1",
+            K8sClassifierArtifactError,
+        )
+    )

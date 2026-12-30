@@ -1040,3 +1040,12 @@ intent in another form (e.g. a script file); report the exact command and hook o
   (6) Image storage: after the index test, the Route A procedure is written and a traffic switch to a revision whose image is gone is rehearsed on a tagged URL
   with no production traffic. It is not adopted without GG.
   (7) Who marked #415 ready and enabled auto-merge on it is traced; it edits `ci.yml`, which is reserved for GG.
+
+- **D100. GG decisions of 2026-12-30 (evening).** Standing rules unchanged.
+  (1) The README and `docs/EVALUATION.md` describe the served configuration and the date it was checked, not a revision name (#439, under D8).
+  (2) The GitHub About line is approved in two versions. Today's: "ML-powered GitHub issue triage for kubernetes and vscode: component, similar issues,
+  resolution estimate, next steps. The served vscode classifier reaches 60.4% top-3 accuracy on 1,521 held-out 2026 issues." It is set, and
+  `docs/repo_description.txt` matches it.
+  (3) The version for after the cutover: the same first sentence, then "Served classifiers, top-3 accuracy on held-out 2026 issues: 95.4% kubernetes (sig/*
+  labels), 60.4% vscode." It is set only when the `sig/*` classifier serves 100% of traffic, the live check has passed, and the README's `sig/*` row reads
+  "served now".

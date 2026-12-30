@@ -1,1 +1,1 @@
-ML-powered GitHub issue triage service. Component classifier: 85.99% (k8s) / 85.82% (vscode) top-3 accuracy.
+ML-powered GitHub issue triage for kubernetes and vscode: component, similar issues, resolution estimate, next steps. The served vscode classifier reaches 60.4% top-3 accuracy on 1,521 held-out 2026 issues.

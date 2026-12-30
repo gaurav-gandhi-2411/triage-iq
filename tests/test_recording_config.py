@@ -31,6 +31,8 @@ GOOD = {
     "k8s_index": "v2",
     "resolution_evidence": True,
     "k8s_recent_median": False,
+    "k8s_classifier": "served",
+    "prompt_score_shares": False,
 }
 
 
@@ -91,6 +93,10 @@ def test_files_in_both_places_are_ambiguous(
         {**GOOD, "vscode_classifier": None},
         {**GOOD, "k8s_recent_median": 1},
         {k: v for k, v in GOOD.items() if k != "k8s_recent_median"},
+        {k: v for k, v in GOOD.items() if k != "k8s_classifier"},
+        {**GOOD, "k8s_classifier": "sig_v2"},
+        {**GOOD, "prompt_score_shares": True},  # k8s still on the one-vs-rest classifier
+        {**GOOD, "k8s_classifier": "sig_v1", "vscode_classifier": "served", "prompt_score_shares": True},
     ],
 )
 def test_invalid_config_raises(tmp_path: Path, bad: object) -> None:
@@ -144,6 +150,10 @@ def spy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Spy:
         s.calls.append("family_v2")
         return "family-clf"
 
+    def load_sig(models_dir: Path) -> str:
+        s.calls.append("sig_v1")
+        return "sig-clf"
+
     class Pred:
         @staticmethod
         def load(path: str) -> str:
@@ -160,6 +170,7 @@ def spy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Spy:
 
     monkeypatch.setattr(cc, "load_classifier", load_classifier)
     monkeypatch.setattr(cc, "load_family_v2_classifier", load_family)
+    monkeypatch.setattr(cc, "load_sig_v1_classifier", load_sig)
     monkeypatch.setattr(resolution, "ResolutionTimePredictor", Pred)
     monkeypatch.setattr(triage, "TriageAssistant", Asst)
     monkeypatch.setattr(loader, "_load_resolution_evidence", evidence)
@@ -232,6 +243,76 @@ def test_recent_median_applies_to_k8s_only_and_leaves_the_fingerprint_alone(
     assert af.compute_artifact_hashes(tmp_path, config=cfg) == af.compute_artifact_hashes(tmp_path)
 
 
+def test_sig_v1_applies_to_k8s_only_and_is_fingerprinted(spy: _Spy, tmp_path: Path) -> None:
+    cfg = rc.RecordingConfig(k8s_classifier="sig_v1")
+    assert _build(K8S, cfg)["classifier"] == "sig-clf"
+    assert _build(VSCODE, cfg)["classifier"] == "served-clf"
+    _tree(tmp_path)
+    sig = f"data/models/{cc.SIG_V1_FILENAME}"
+    for repo, extra in ((K8S, {sig}), (VSCODE, set())):
+        base = af.compute_artifact_hashes(tmp_path, repo=repo)
+        assert set(af.compute_artifact_hashes(tmp_path, repo=repo, config=cfg)) - set(base) == extra
+
+
+SHARES = {**GOOD, "k8s_classifier": "sig_v1", "prompt_score_shares": True}
+
+
+def test_score_shares_reaches_both_assistants_and_is_off_by_default(spy: _Spy) -> None:
+    for repo in (VSCODE, K8S):
+        _build(repo, rc.parse_config(SHARES))
+        assert spy.assistant_kwargs["prompt_score_shares"] is True
+        _build(repo, rc.RecordingConfig())
+        assert "prompt_score_shares" not in spy.assistant_kwargs
+
+
+def test_the_quality_set_records_what_the_loader_would_serve(
+    spy: _Spy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The committed config must build the assistants that production builds with the matching flags."""
+    served: dict[str, dict[str, Any]] = {}
+    monkeypatch.setattr(
+        triage, "TriageAssistant", lambda **kw: served.setdefault(kw["repo"], kw) and None
+    )
+    for name in ("_load_detector", "_load_predictor", "_load_train"):
+        monkeypatch.setattr(loader, name, lambda *a, **kw: "same")
+    for flag in ("TRIAGE_VSCODE_INDEX", "TRIAGE_PRIORITY_MODEL", "TRIAGE_RATE_LIMIT_FALLBACK",
+                 "TRIAGE_CLASSIFIER_DECIDES_COMPONENT"):  # fmt: skip
+        monkeypatch.delenv(flag, raising=False)
+    monkeypatch.setenv("TRIAGE_VSCODE_CLASSIFIER", "family_v2")
+    monkeypatch.setenv("TRIAGE_K8S_CLASSIFIER", "sig_v1")
+    monkeypatch.setenv("TRIAGE_K8S_INDEX", "v2")
+    for flag in ("TRIAGE_RESOLUTION_EVIDENCE", "TRIAGE_K8S_RECENT_MEDIAN",
+                 "TRIAGE_PROMPT_SCORE_SHARES"):  # fmt: skip
+        monkeypatch.setenv(flag, "1")
+    loader.ModelStore.load_all(data_dir=tmp_path, groq_api_key="k")
+
+    recorded: dict[str, Any] = {}
+    monkeypatch.setattr(triage, "TriageAssistant", lambda **kw: recorded.update(kw))
+    root = Path(__file__).resolve().parents[1] / "eval/sets/quality_push_2026-10"
+    config = rc.parse_config(json.loads((root / rc.CONFIG_FILENAME).read_text("utf-8")))
+    for repo in (VSCODE, K8S):
+        recorded.clear()
+        _build(repo, config)
+        for key in ("classifier", "resolution_evidence", "serve_recent_median",
+                    "prompt_score_shares", "priority_model", "classifier_decides_component",
+                    "fallback_model"):  # fmt: skip
+            assert (recorded.get(key) or None) == (served[repo][key] or None), (repo, key)
+
+
+def test_prompt_hash_follows_the_set_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import record_cassettes as rec
+
+    monkeypatch.setattr(rec, "ROOT", tmp_path)
+    monkeypatch.setattr(rec, "_CASSETTE_DIR", tmp_path / "eval" / "cassettes")
+    absent = rec._compute_prompt_hash()
+    _write(tmp_path / "eval" / "cassettes", GOOD)
+    assert rec._compute_prompt_hash() == absent, "default text: the 64-set hash must not move"
+    _write(tmp_path / "eval" / "cassettes", SHARES)
+    assert rec._compute_prompt_hash() != absent
+
+
 # --- fingerprint ---------------------------------------------------------------------------
 
 
@@ -239,6 +320,7 @@ def _tree(root: Path) -> None:
     paths = [p for r in af.REPO_SLUGS for p in af.artifact_paths_for_repo(r)]
     paths += [
         f"data/models/{cc.FAMILY_V2_FILENAME}",
+        f"data/models/{cc.SIG_V1_FILENAME}",
         f"data/models/{loader._K8S_INDEX_V2_DIRNAME}/index.faiss",
         f"data/models/{loader._K8S_INDEX_V2_DIRNAME}/meta.pkl",
         "data/models/resolution_evidence_kubernetes_kubernetes.parquet",

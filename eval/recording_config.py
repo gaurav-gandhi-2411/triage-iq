@@ -2,7 +2,7 @@
 
 Until 2026-10-29 each of the three paths built its own assistant and ignored the production loader
 flags (TRIAGE_VSCODE_CLASSIFIER, TRIAGE_RESOLUTION_EVIDENCE, TRIAGE_K8S_INDEX; since D97 also
-TRIAGE_K8S_RECENT_MEDIAN). D92.6 needs the single
+TRIAGE_K8S_RECENT_MEDIAN, since D99 TRIAGE_K8S_CLASSIFIER and TRIAGE_PROMPT_SCORE_SHARES). D92.6 needs the single
 final-configuration re-record to capture them, so the choice lives in a committed
 RECORDING_CONFIG.json next to the set being recorded and every path builds through build_assistant().
 
@@ -28,6 +28,8 @@ _ALLOWED: dict[str, tuple[Any, ...]] = {
     "k8s_index": ("served", "v2"),
     "resolution_evidence": (False, True),
     "k8s_recent_median": (False, True),
+    "k8s_classifier": ("served", "sig_v1"),
+    "prompt_score_shares": (False, True),
 }
 _VSCODE_SLUG = "microsoft_vscode"
 _K8S_SLUG = "kubernetes_kubernetes"
@@ -45,6 +47,8 @@ class RecordingConfig:
     k8s_index: str = "served"
     resolution_evidence: bool = False
     k8s_recent_median: bool = False
+    k8s_classifier: str = "served"
+    prompt_score_shares: bool = False
 
 
 def parse_config(raw: object, source: str = CONFIG_FILENAME) -> RecordingConfig:
@@ -60,7 +64,17 @@ def parse_config(raw: object, source: str = CONFIG_FILENAME) -> RecordingConfig:
             raise RecordingConfigError(
                 f"{source}: {key}={raw[key]!r}, expected one of {list(allowed)}"
             )
-    return RecordingConfig(**raw)
+    cfg = RecordingConfig(**raw)
+    # One checkpoint has one prompt hash for both repos, and the shares text only applies to the
+    # softmax classifiers: with one of them missing, the hash would name a prompt that repo never got.
+    if cfg.prompt_score_shares and (cfg.vscode_classifier, cfg.k8s_classifier) != (
+        "family_v2",
+        "sig_v1",
+    ):
+        raise RecordingConfigError(
+            f"{source}: prompt_score_shares needs vscode_classifier=family_v2 and k8s_classifier=sig_v1"
+        )
+    return cfg
 
 
 def config_search_dirs(root: Path, cassette_dir: Path | None = None) -> list[Path]:
@@ -176,19 +190,25 @@ def build_assistant(
     """Load classifier, predictor and train_df for one repo and build its TriageAssistant.
 
     config.vscode_classifier == "family_v2" opens the retrained vscode bundle through the loader's
-    manifest-checked load_family_v2_classifier; config.resolution_evidence loads the k8s evidence
+    manifest-checked load_family_v2_classifier (k8s_classifier == "sig_v1" does the same for k8s); config.resolution_evidence loads the k8s evidence
     parquet through the loader's helper and fails closed if it is not usable. k8s_index only changes
     the artifact fingerprint here: eval similar issues come from the frozen retriever (`detector`).
     config.k8s_recent_median serves the pinned k8s constant (code, so no fingerprint entry; the replay
     itself catches a change, because the estimate is in the prompt).
     """
     from triage_iq.api.loader import _RESOLUTION_EVIDENCE_SLUGS, _load_resolution_evidence
-    from triage_iq.models.component_classifier import load_classifier, load_family_v2_classifier
+    from triage_iq.models.component_classifier import (
+        load_classifier,
+        load_family_v2_classifier,
+        load_sig_v1_classifier,
+    )
     from triage_iq.models.resolution import ResolutionTimePredictor
     from triage_iq.models.triage import TriageAssistant
 
     if config.vscode_classifier == "family_v2" and slug == _VSCODE_SLUG:
         classifier: Any = load_family_v2_classifier(models_dir)
+    elif config.k8s_classifier == "sig_v1" and slug == _K8S_SLUG:
+        classifier = load_sig_v1_classifier(models_dir)
     else:
         # load_classifier() dispatches on the pkl's model_kind marker (ADR-0036).
         classifier = load_classifier(models_dir, slug)
@@ -203,6 +223,8 @@ def build_assistant(
         assistant_kwargs["resolution_evidence"] = evidence
     if config.k8s_recent_median and slug == _K8S_SLUG:
         assistant_kwargs["serve_recent_median"] = True
+    if config.prompt_score_shares:
+        assistant_kwargs["prompt_score_shares"] = True
     assistant = TriageAssistant(
         repo=repo,
         classifier=classifier,

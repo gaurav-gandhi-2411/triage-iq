@@ -1023,3 +1023,20 @@ intent in another form (e.g. a script file); report the exact command and hook o
   (5) The Artifact Registry cleanup policy keeps 3 images (applied 2026-12-29).
   (6) #402 is merged, so the pre-registered Cloud Run index test (#400) runs. No cutover.
   (7) The uncommitted files in the coldstart, golden, ledger, startup-base and vsx worktrees are listed and traced. Nothing is changed.
+
+- **D99. GG decisions of 2026-12-30.** Standing rules unchanged.
+  (1) The k8s `sig/*` cutover is approved. `k8s_sig_v1.joblib` is uploaded to the models bucket as a new object, never overwriting one, and its sha256 is
+  verified; a refused upload stops and goes to GG with the command. The shipping PR edits workflow files, so GG merges it. Then: a no-traffic candidate with
+  the flag on, smoke test, the 40-issue comparison, and a rehearsal of both rollback commands on the candidate. It is promoted only if the five conditions in
+  `docs/K8S_SIG_CLASSIFIER_ROLLOUT_2026-12.md` hold, and checked live afterwards.
+  (2) Every prompt-affecting change lands before any recording. The prompt's description of the classifier scores is corrected for both repos (the scores sum
+  to 1; they are not independent probabilities), through the candidate path. Other pending prompt changes are listed.
+  (3) Then the 75 k8s issues are recorded once, under the ledger, with the benchmark cap at 20K a day and a backup to D: after every session. Reported: how
+  often an answer lists fewer similar issues than were retrieved. The vscode half waits for GG's index decision. This ends the pause of D98 (2).
+  (4) #425: the revision name is updated. Once the web page fix is live (checked on the live `/eval` page), it is merged under D8 if the strict numbers check
+  passes. `/eval/summary` and the rendered README are verified. This replaces D98 (4), last sentence.
+  (5) Fallback: the last 11 issues are finished. Reported: which two fields failed answers lack, whether production already overwrites or can derive them after
+  the model responds, and the added latency when the fallback fails. Proposal only; the flag stays off.
+  (6) Image storage: after the index test, the Route A procedure is written and a traffic switch to a revision whose image is gone is rehearsed on a tagged URL
+  with no production traffic. It is not adopted without GG.
+  (7) Who marked #415 ready and enabled auto-merge on it is traced; it edits `ci.yml`, which is reserved for GG.

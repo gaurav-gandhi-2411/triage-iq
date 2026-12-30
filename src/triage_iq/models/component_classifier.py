@@ -310,6 +310,7 @@ class FamilyV2Classifier:
     """
 
     uses_raw_body_text = True  # marker read by TriageAssistant._collect_signals
+    scores_sum_to_one = True  # softmax over all classes; read by TriageAssistant (D99.2)
 
     def __init__(self, bundle: dict) -> None:
         self.vectorizer = bundle["vectorizer"]

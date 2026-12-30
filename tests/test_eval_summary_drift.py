@@ -289,13 +289,15 @@ def test_resolution_served_describes_the_point_the_code_serves(summary):
     from triage_iq.models.resolution import POINT_ESTIMATE_TRUSTED, repo_slug
 
     block = summary["resolution_served"]
-    assert block["point_estimate"]["served"] == "train_median"
+    assert block["point_estimate"]["served"].startswith("median of past resolution times")
+    assert "2023-2025 closed issues" in block["point_estimate"]["served"]
     for repo in block["repos"]:
         assert POINT_ESTIMATE_TRUSTED[repo_slug(repo)] is False, repo
 
 
 def test_resolution_served_k8s_interval_and_bucket_were_unchanged_by_d7(summary):
     unchanged = summary["resolution_served"]["repos"]["kubernetes/kubernetes"]["unchanged_by_d7"]
+    assert unchanged.pop("note").startswith("Describes the D7 change")
     assert unchanged == {"interval_lo_hi_bit_identical": True, "bucket_identical": True}
 
 

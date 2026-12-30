@@ -265,16 +265,16 @@ def _compute_prompt_hash() -> str:
     under the new (11-required-field) schema, even with identical prompt text."""
     from triage_iq.prompts.triage_prompt import (
         SYSTEM_PROMPT_LEGACY,
-        SYSTEM_PROMPT_PROSE,
         attribution_prompt_enabled,
-        build_few_shot_examples,
         build_few_shot_examples_legacy,
+        prompt_prefix,
     )
     from triage_iq.models.triage import _TRIAGE_PLAN_RESPONSE_FORMAT
 
     if attribution_prompt_enabled():
-        system_prompt = SYSTEM_PROMPT_PROSE
-        few_shots = build_few_shot_examples()
+        # The set's config says whether its prompts carry the score-share text (D99.2).
+        shares = load_recording_config(ROOT, _CASSETTE_DIR).prompt_score_shares
+        system_prompt, few_shots = prompt_prefix(shares)
     else:
         system_prompt = SYSTEM_PROMPT_LEGACY
         few_shots = build_few_shot_examples_legacy()

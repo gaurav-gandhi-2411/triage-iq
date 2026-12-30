@@ -23,6 +23,8 @@ GOOD = {
     "k8s_index": "v2",
     "resolution_evidence": True,
     "k8s_recent_median": False,
+    "k8s_classifier": "served",
+    "prompt_score_shares": False,
 }
 
 

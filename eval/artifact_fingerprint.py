@@ -67,11 +67,13 @@ def _config_paths(slug: str, config: Any) -> list[str]:
     `slug`; empty for the default/served config, so the default fingerprint never changes. Names
     come from the API loader so the fingerprint hashes what /triage would open."""
     from triage_iq.api.loader import _K8S_INDEX_V2_DIRNAME, _RESOLUTION_EVIDENCE_SLUGS
-    from triage_iq.models.component_classifier import FAMILY_V2_FILENAME
+    from triage_iq.models.component_classifier import FAMILY_V2_FILENAME, SIG_V1_FILENAME
 
     extra: list[str] = []
     if config.vscode_classifier == "family_v2" and slug == "microsoft_vscode":
         extra.append(f"data/models/{FAMILY_V2_FILENAME}")
+    if config.k8s_classifier == "sig_v1" and slug == "kubernetes_kubernetes":
+        extra.append(f"data/models/{SIG_V1_FILENAME}")
     if config.k8s_index == "v2" and slug == "kubernetes_kubernetes":
         extra += [f"data/models/{_K8S_INDEX_V2_DIRNAME}/{n}" for n in ("index.faiss", "meta.pkl")]
     if config.resolution_evidence and slug in _RESOLUTION_EVIDENCE_SLUGS:

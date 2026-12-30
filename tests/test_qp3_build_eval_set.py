@@ -159,4 +159,6 @@ def test_committed_recording_config_is_the_final_configuration() -> None:
         k8s_index="v2",
         resolution_evidence=True,
         k8s_recent_median=True,
+        k8s_classifier="sig_v1",
+        prompt_score_shares=True,
     )

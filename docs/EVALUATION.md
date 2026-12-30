@@ -2,7 +2,7 @@
 
 The full evaluation table, its sources and the notes that explain how to read it, moved verbatim from the README front page (which carries the headline results). Numbers here are re-read from their sources by `scripts/readme_numbers_check.py` (manifest `docs/numbers/evaluation.json`). The dated record of measurement errors is in [`EVALUATION_HISTORY.md`](EVALUATION_HISTORY.md).
 
-The Status column says whether a row describes what production runs today (checked 2026-12-30 on revision `triageiq-api-00150-mab`): **served now**; **served model, old test data** (scored on 2014–16 data); **earlier configuration**, **previous model**, **previous index** (not what production runs today); **offline, not served**.
+The Status column says whether a row describes what production runs (the served configuration was last checked against the live service settings on 2026-12-30): **served now**; **served model, old test data** (scored on 2014–16 data); **earlier configuration**, **previous model**, **previous index** (not what production runs); **offline, not served**.
 
 | System | Repo | Metric | Value | Status |
 |---|---|---|---|---|

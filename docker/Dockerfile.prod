@@ -76,6 +76,8 @@ RUN pip install --no-cache-dir --no-deps -e .
 COPY data/models/component_classifier_*.pkl   data/models/
 # vscode family_v2 bundle (D92.1); loaded only when TRIAGE_VSCODE_CLASSIFIER=family_v2.
 COPY data/models/component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib   data/models/
+# k8s sig/* bundle (D99.1); loaded only when TRIAGE_K8S_CLASSIFIER=sig_v1.
+COPY data/models/component_classifier_kubernetes_kubernetes_sig_v1_2026-10-20.joblib   data/models/
 COPY data/models/similar_issue_index_microsoft_vscode_bge   data/models/similar_issue_index_microsoft_vscode_bge
 COPY data/models/similar_issue_index_kubernetes_kubernetes_bge   data/models/similar_issue_index_kubernetes_kubernetes_bge
 # Candidate vscode indexes (vscode v2 latency prereg); each is used only when

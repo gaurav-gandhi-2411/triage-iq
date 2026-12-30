@@ -52,6 +52,7 @@ ARTIFACTS: list[str] = [
     "data/models/component_classifier_microsoft_vscode.pkl",
     "data/models/component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib",
     "data/models/component_classifier_kubernetes_kubernetes.pkl",
+    "data/models/component_classifier_kubernetes_kubernetes_sig_v1_2026-10-20.joblib",
     "data/models/resolution_predictor_microsoft_vscode.pkl",
     "data/models/resolution_predictor_kubernetes_kubernetes.pkl",
     "data/models/cqr_conformal_adjustments.json",

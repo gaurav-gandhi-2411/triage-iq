@@ -35,6 +35,6 @@
     {"name": "request example", "pattern": "^\\s*\"(?:repo|title|body|issue_number|created_at)\":", "reason": "the example request body is an input, not a result"}
   ],
   "lines": [
-    {"id": "repo-description", "line_contains": "Component classifier: 85.99% (k8s)", "numbers": [{"text": "85.99", "fmt": "{:.2f}", "source": {"expr": "v * 100", "vars": {"v": {"file": "reports/classifier_old_vs_new_paired_2026-09-23.json", "path": ["per_repo", "kubernetes_kubernetes", "new", "top3"]}}}}, {"text": "85.82", "fmt": "{:.2f}", "source": {"expr": "v * 100", "vars": {"v": {"file": "reports/classifier_old_vs_new_paired_2026-09-23.json", "path": ["per_repo", "microsoft_vscode", "new", "top3"]}}}}]}
+    {"id": "repo-description", "line_contains": "The served vscode classifier reaches", "numbers": [{"text": "60.4", "fmt": "{:.1f}", "source": {"expr": "v * 100", "vars": {"v": {"file": "reports/vscode_family_v2_served_holdout_2026-10.json", "path": ["challenger_served", "strict_top3", "point"]}}}}, {"text": "1,521", "fmt": "{:,.0f}", "source": {"file": "reports/vscode_family_v2_served_holdout_2026-10.json", "path": ["n_holdout"]}}]}
   ]
 }

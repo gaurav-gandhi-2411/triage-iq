@@ -109,25 +109,12 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Download production models from GCS
-        run: |
-          mkdir -p data/models data/processed
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments.json" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments_v2.json" \
-            data/models/
-          gsutil -m cp -r \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge" \
-            data/models/
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/processed/microsoft_vscode_temporal_train.parquet" \
-            "gs://triageiq-prod-260812-models/processed/kubernetes_kubernetes_temporal_train.parquet" \
-            data/processed/
+      # All manifest files from the GitHub release (cached, sha256-verified); no GCS read.
+      # GCP auth above is still used, for the Groq key in Secret Manager only.
+      - name: Model files (release, cached, verified)
+        uses: ./.github/actions/models
+        with:
+          mode: populate
 
       - name: Get Groq API key from Secret Manager
         run: |

@@ -5,9 +5,11 @@ name: CI
 # unit tests, lint or security audit. A tiktoken import added in that stack reached the
 # integration PR with the package missing from requirements.lock, and would have crashed
 # every /triage request in production. Same trigger set as eval-gate.yml.
+# 2026-12-31: one run per commit. pull_request (any base branch, so stacked PRs still run) plus
+# push to main; push on every branch had made each PR commit run twice.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 concurrency:

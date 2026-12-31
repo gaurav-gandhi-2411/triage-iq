@@ -21,7 +21,7 @@ below are read from the live service and the repo on 2026-12-31 (VERIFIED unless
 
 ## What must NOT be recreated
 
-- **No bucket in the CI path.** CI gets models from the GitHub release
+- **No bucket in the CI path.** CI gets models from the private Hugging Face dataset (secret `HF_TOKEN`)
   (`scripts/release_models.py`, `.github/actions/models`). Do not create
   `<project>-models` or give the deployer SA `storage.objectViewer`.
   `tests/test_no_gcs_in_ci.py` fails any PR that adds a GCS read to CI.
@@ -100,7 +100,7 @@ bucket):
 ## Image build
 
 `deploy.yml`:
-- the models action fetches the release files;
+- the models action fetches the files from the private Hugging Face dataset (secret `HF_TOKEN`);
 - then `docker build -f docker/Dockerfile.prod -t <region>-docker.pkg.dev/<project>/triageiq/api:<sha>`;
 - push;
 - `gcloud run deploy … --no-traffic --tag=candidate`;
@@ -154,4 +154,4 @@ Before activating it:
 Activate the step only if both work.
 
 Risk: if Cloud Run ever drops its copy, the revision cannot start and a rebuild is needed (about
-10 minutes, from git and the release).
+10 minutes, from git and the private Hugging Face dataset).

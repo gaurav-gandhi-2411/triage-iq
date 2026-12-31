@@ -25,9 +25,11 @@ def repo(tmp_path, monkeypatch):
         (remote / rm.asset_name(p)).write_bytes(b)
     monkeypatch.setattr(rm, "ROOT", tmp_path)
     monkeypatch.setattr(rm, "MANIFEST", manifest)
+    monkeypatch.setenv("HF_TOKEN", "test-token-not-real")
     calls = []
 
-    def fake_download(url: str, dest: Path, attempts: int = 3) -> None:
+    def fake_download(url: str, dest: Path, token: str, attempts: int = 3) -> None:
+        assert token == "test-token-not-real"
         calls.append(url)
         dest.write_bytes((remote / url.rsplit("/", 1)[1]).read_bytes())
 
@@ -83,6 +85,80 @@ def test_verify_reports_drift(repo):
     (root / "data/models/a.pkl").write_bytes(b"changed")
     with pytest.raises(SystemExit, match="mismatch data/models/a.pkl"):
         rm.verify()
+
+
+def test_default_source_is_the_private_hf_dataset_at_the_manifest_tag(repo, monkeypatch):
+    root, _, calls = repo
+    rm.fetch(root / ".model-assets", offline=False)
+    tag = rm.release_tag()
+    assert calls and all(
+        u.startswith(f"https://huggingface.co/datasets/{rm.HF_REPO}/resolve/{tag}/") for u in calls
+    )
+    src = Path(rm.__file__).read_text("utf-8")
+    assert "releases/download" not in src and "github.com/" not in src  # no public fallback
+    assert "storage.googleapis" not in src and "gs://" not in src
+
+
+def test_missing_token_fails_before_any_request(repo, monkeypatch):
+    root, _, calls = repo
+    monkeypatch.delenv("HF_TOKEN")
+    with pytest.raises(SystemExit, match="HF_TOKEN is not set.*no public or Cloud Storage"):
+        rm.fetch(root / ".model-assets", offline=False, base_url="https://x/rel")
+    assert calls == []
+
+
+def test_full_cache_needs_no_token(repo, monkeypatch):
+    root, _, _ = repo
+    assets = root / ".model-assets"
+    rm.fetch(assets, offline=False, base_url="https://x/rel")
+    monkeypatch.delenv("HF_TOKEN")
+    assert rm.fetch(assets, offline=False, base_url="https://x/rel") == 0
+
+
+class _Resp:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self):
+        import io
+
+        return io.BytesIO(self.body)
+
+    def __exit__(self, *a) -> None:
+        return None
+
+
+def test_token_is_sent_but_not_forwarded_on_redirect(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        return _Resp(b"data")
+
+    monkeypatch.setattr(rm.urllib.request, "urlopen", fake_urlopen)
+    rm._download("https://huggingface.co/datasets/x/resolve/t/f", tmp_path / "f", "tok")
+    req = seen[0]
+    assert req.unredirected_hdrs.get("Authorization") == "Bearer tok"
+    assert "Authorization" not in req.headers  # urllib copies req.headers onto redirects
+    assert (tmp_path / "f").read_bytes() == b"data"
+
+
+@pytest.mark.parametrize("code", [401, 403, 404])
+def test_auth_and_missing_tag_errors_are_not_retried(tmp_path, monkeypatch, code):
+    import urllib.error
+
+    attempts = []
+
+    def fake_urlopen(req, timeout):
+        attempts.append(1)
+        raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
+
+    monkeypatch.setattr(rm.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(rm.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit, match=f"HTTP {code}"):
+        rm._download("https://h/resolve/t/models__a.pkl", tmp_path / "a", "tok")
+    assert len(attempts) == 1
+    assert not (tmp_path / "a").exists() and not (tmp_path / "a.part").exists()
 
 
 def test_manifest_rejects_paths_outside_data(tmp_path):

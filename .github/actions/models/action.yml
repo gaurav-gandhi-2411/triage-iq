@@ -1,0 +1,47 @@
+# Put the MANIFEST.sha256-pinned model files under data/, verified, without touching GCS.
+#
+# Source: the GitHub release models-<manifest hash> (scripts/release_models.py publish). Release
+# downloads from a public repo carry no bandwidth charge; GCS egress to GitHub runners was the
+# project's main cloud cost (about 650 GiB in Dec 2026, see docs/COST_GUARDRAILS.md).
+#
+# populate: restore the cache; on a miss, download from the release and save the cache. Use it
+#           in exactly one job per workflow run (the job the others `need`).
+# consume:  restore the same cache and never download (--offline). A miss fails the job, so a
+#           run can download at most once.
+# The cache key is the manifest hash, so a download happens only when the manifest changes
+# (or after GitHub evicts the entry: 7 days without access, 10 GB per repo).
+name: Model files from the release
+description: Restore or fetch the manifest-pinned model files and verify their sha256
+inputs:
+  mode:
+    description: populate | consume
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Restore model cache
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .model-assets
+        key: models-${{ hashFiles('data/models/MANIFEST.sha256') }}
+        fail-on-cache-miss: ${{ inputs.mode == 'consume' }}
+
+    - name: Fetch from the release (populate, cache miss only) and place under data/
+      shell: bash
+      env:
+        MODELS_OFFLINE: ${{ inputs.mode == 'consume' && '1' || '0' }}
+      run: python3 scripts/release_models.py fetch
+
+    - name: Save model cache
+      if: inputs.mode == 'populate' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: .model-assets
+        key: models-${{ hashFiles('data/models/MANIFEST.sha256') }}
+
+    # Local hash check only. The old drift guard (scripts/verify_model_manifest.py) re-downloaded
+    # every file from GCS to check it, doubling the egress of every job.
+    - name: Verify data/ against MANIFEST.sha256 (drift guard, no download)
+      shell: bash
+      run: python3 scripts/release_models.py verify

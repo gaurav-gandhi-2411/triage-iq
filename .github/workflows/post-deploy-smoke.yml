@@ -11,9 +11,11 @@ name: Post-deploy smoke (after a quota pass)
 #
 # The verdict logic is scripts/smoke_triage_verdict.py, shared with deploy.yml.
 
+# PAUSED 2026-12-31 until GG migrates (service down by design; old billing account closed).
+# To re-enable, delete the `#` in column 1 of the two schedule lines below.
 on:
-  schedule:
-    - cron: '*/30 * * * *'
+#  schedule:
+#    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 concurrency:

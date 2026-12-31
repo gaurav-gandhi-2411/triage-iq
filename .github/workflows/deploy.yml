@@ -1,24 +1,30 @@
 name: Deploy to Cloud Run
 
+# PAUSED 2026-12-31: manual-only until GG migrates to the new GCP project (the old billing
+# account is closed; the GCP_* values below still name the old project). To re-enable automatic
+# deploys, delete the `#` in column 1 of the block below (the `push:` key and its paths) and
+# update the env block to the new project. tests/test_deploy_paths_filter.py checks the
+# commented block too, so the allowlist stays correct while paused.
 on:
-  push:
-    branches: [main]
-    # Allowlist, not paths-ignore (2026-10-08): deploy only when something baked into the image
-    # or run by this job changed. A merge that cannot change production (analysis scripts, eval,
-    # tests, docs) must not spend Groq smoke-test tokens or risk a red deploy (#160 did, twice).
-    # Pinned by tests/test_deploy_paths_filter.py against docker/Dockerfile.prod's COPY sources:
-    # add a COPY there and that test fails until the path is listed here.
-    paths:
-      - 'src/**'                            # COPY src/ (code, prompts, loader, app)
-      - 'pyproject.toml'                    # COPY pyproject.toml
-      - 'requirements.lock'                 # COPY requirements.lock (pip layer)
-      - 'docker/Dockerfile.prod'            # the image recipe itself
-      - 'reports/eval_summary.json'         # baked in, served live by /eval/summary
-      - 'reports/eval_baseline.json'        # baked in, read as current_llm_baseline
-      - 'data/models/MANIFEST.sha256'       # baked in; model objects come from GCS, pinned by hash
-      - 'scripts/verify_model_manifest.py'  # run by this job as the drift guard
-      - 'scripts/smoke_triage_verdict.py'   # run by this job as the smoke-test verdict
-      - '.github/workflows/deploy.yml'      # the deploy job itself
+#  push:
+#    branches: [main]
+#    # Allowlist, not paths-ignore (2026-10-08): deploy only when something baked into the image
+#    # or run by this job changed. A merge that cannot change production (analysis scripts, eval,
+#    # tests, docs) must not spend Groq smoke-test tokens or risk a red deploy (#160 did, twice).
+#    # Pinned by tests/test_deploy_paths_filter.py against docker/Dockerfile.prod's COPY sources:
+#    # add a COPY there and that test fails until the path is listed here.
+#    paths:
+#      - 'src/**'                            # COPY src/ (code, prompts, loader, app)
+#      - 'pyproject.toml'                    # COPY pyproject.toml
+#      - 'requirements.lock'                 # COPY requirements.lock (pip layer)
+#      - 'docker/Dockerfile.prod'            # the image recipe itself
+#      - 'reports/eval_summary.json'         # baked in, served live by /eval/summary
+#      - 'reports/eval_baseline.json'        # baked in, read as current_llm_baseline
+#      - 'data/models/MANIFEST.sha256'       # baked in; files come from the release, by hash
+#      - 'scripts/release_models.py'         # fetches and verifies those files
+#      - '.github/actions/models/**'         # the fetch/cache action this job uses
+#      - 'scripts/smoke_triage_verdict.py'   # run by this job as the smoke-test verdict
+#      - '.github/workflows/deploy.yml'      # the deploy job itself
   workflow_dispatch:
 
 # Serialize deploys to the same ref — two unordered concurrent `gcloud run
@@ -60,34 +66,12 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker ${{ env.GCP_REGION }}-docker.pkg.dev --quiet
 
-      - name: Verify model artifacts against manifest (drift guard)
-        run: python scripts/verify_model_manifest.py
-
-      - name: Download production models from GCS
-        run: |
-          mkdir -p data/models data/processed
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes_sig_v1_2026-10-20.joblib" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments.json" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments_v2.json" \
-            "gs://triageiq-prod-260812-models/models/resolution_evidence_kubernetes_kubernetes.parquet" \
-            data/models/
-          gsutil -m cp -r \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge_v2" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_served_dated" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge_v2_dated" \
-            data/models/
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/processed/microsoft_vscode_temporal_train.parquet" \
-            "gs://triageiq-prod-260812-models/processed/kubernetes_kubernetes_temporal_train.parquet" \
-            data/processed/
+      # Release assets, cached by manifest hash and sha256-verified; no GCS read (was: a GCS
+      # drift guard that downloaded every file, then a second full GCS download).
+      - name: Model files (release, cached, verified)
+        uses: ./.github/actions/models
+        with:
+          mode: populate
 
       - name: Build and push image
         run: |

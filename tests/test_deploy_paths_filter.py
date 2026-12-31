@@ -17,8 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _push_paths() -> list[str]:
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text("utf-8"))
-    push = wf[True]["push"]  # PyYAML parses the bare key `on` as boolean True
+    """The push trigger's paths. While deploys are paused (manual-only, 2026-12-31) the push
+    block sits commented out in column 1; it is parsed from there so the allowlist stays pinned
+    and is correct the moment it is uncommented."""
+    text = (ROOT / ".github" / "workflows" / "deploy.yml").read_text("utf-8")
+    wf = yaml.safe_load(text)
+    triggers = wf[True]  # PyYAML parses the bare key `on` as boolean True
+    if "push" not in triggers:
+        assert "workflow_dispatch" in triggers
+        block = re.search(r"^on:\n((?:#.*\n)+)", text, re.MULTILINE)
+        assert block, "push trigger neither active nor kept commented under `on:`"
+        uncommented = "".join(ln[1:] + "\n" for ln in block.group(1).splitlines())
+        triggers = yaml.safe_load(uncommented)
+    push = triggers["push"]
     assert "paths-ignore" not in push, "paths and paths-ignore are mutually exclusive"
     return push["paths"]
 
@@ -82,7 +93,8 @@ def test_job_inputs_trigger_a_deploy():
         "docker/Dockerfile.prod",
         "reports/eval_summary.json",
         "reports/eval_baseline.json",
-        "scripts/verify_model_manifest.py",
+        "scripts/release_models.py",
+        ".github/actions/models/action.yml",
         "scripts/smoke_triage_verdict.py",
         ".github/workflows/deploy.yml",
     ):

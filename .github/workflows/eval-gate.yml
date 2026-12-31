@@ -1,22 +1,34 @@
 name: Eval Regression Gate
 
+# One run per commit (2026-12-31): push to main, or a pull request. Was push on every branch
+# plus pull_request, so each commit on a PR branch ran this workflow twice.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 concurrency:
   group: eval-gate-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  GCP_REGION: us-central1
-  GCP_PROJECT: triageiq-prod-260812
-
 jobs:
+  # Downloads the model files at most once per run (from the GitHub release, only on a cache
+  # miss) and saves them to the cache the two jobs below restore. No job here reads GCS.
+  models:
+    name: Model files (release, cached)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/models
+        with:
+          mode: populate
+
   structural-invariants:
     name: Structural invariants (no LLM)
     runs-on: ubuntu-latest
+    needs: [models]
     # Promoted to blocking 2026-08-10: continue-on-error had masked this job's own
     # failures for weeks on three separate occasions (model-manifest drift ~3.5 weeks,
     # a broken _load_classifier import, and a stale grounding-ratchet baseline hash --
@@ -26,7 +38,6 @@ jobs:
     # three consecutive live runs before this flip.
     permissions:
       contents: read
-      id-token: write
 
     steps:
       - uses: actions/checkout@v7
@@ -57,43 +68,10 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
 
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@v3
+      - name: Model files (from the run's cache, verified, no download)
+        uses: ./.github/actions/models
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: triageiq-deployer@triageiq-prod-260812.iam.gserviceaccount.com
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Download production models from GCS
-        run: |
-          mkdir -p data/models data/processed
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes_sig_v1_2026-10-20.joblib" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments.json" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments_v2.json" \
-            "gs://triageiq-prod-260812-models/models/resolution_evidence_kubernetes_kubernetes.parquet" \
-            data/models/
-          gsutil -m cp -r \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge_v2" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_served_dated" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge_v2_dated" \
-            data/models/
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/processed/microsoft_vscode_temporal_train.parquet" \
-            "gs://triageiq-prod-260812-models/processed/kubernetes_kubernetes_temporal_train.parquet" \
-            data/processed/
-
-      - name: Verify GCS artifacts match MANIFEST.sha256 (drift guard)
-        run: python scripts/verify_model_manifest.py
+          mode: consume
 
       - name: Run structural invariants (offline — no LLM calls)
         run: pytest eval/test_invariants.py -v --no-cov
@@ -101,7 +79,7 @@ jobs:
   quality-regression:
     name: Quality regression (cassette-replayed judge)
     runs-on: ubuntu-latest
-    needs: []
+    needs: [models]
     # Promoted to blocking 2026-08-10 -- see the matching comment on structural-invariants
     # above for the three-strikes rationale. This job includes what used to be the
     # informational-only fabrication_rate/prose_number_contradiction checks (ADR-0028
@@ -109,7 +87,6 @@ jobs:
     # genuinely passing (not masked) on three consecutive live runs before this flip.
     permissions:
       contents: read
-      id-token: write
 
     steps:
       - uses: actions/checkout@v7
@@ -133,43 +110,10 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
 
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@v3
+      - name: Model files (from the run's cache, verified, no download)
+        uses: ./.github/actions/models
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: triageiq-deployer@triageiq-prod-260812.iam.gserviceaccount.com
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Download production models from GCS
-        run: |
-          mkdir -p data/models data/processed
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_microsoft_vscode_family_v2_2026-10-22.joblib" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/component_classifier_kubernetes_kubernetes_sig_v1_2026-10-20.joblib" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_microsoft_vscode.pkl" \
-            "gs://triageiq-prod-260812-models/models/resolution_predictor_kubernetes_kubernetes.pkl" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments.json" \
-            "gs://triageiq-prod-260812-models/models/cqr_conformal_adjustments_v2.json" \
-            "gs://triageiq-prod-260812-models/models/resolution_evidence_kubernetes_kubernetes.parquet" \
-            data/models/
-          gsutil -m cp -r \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_kubernetes_kubernetes_bge_v2" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_served_dated" \
-            "gs://triageiq-prod-260812-models/models/similar_issue_index_microsoft_vscode_bge_v2_dated" \
-            data/models/
-          gsutil -m cp \
-            "gs://triageiq-prod-260812-models/processed/microsoft_vscode_temporal_train.parquet" \
-            "gs://triageiq-prod-260812-models/processed/kubernetes_kubernetes_temporal_train.parquet" \
-            data/processed/
-
-      - name: Verify GCS artifacts match MANIFEST.sha256 (drift guard)
-        run: python scripts/verify_model_manifest.py
+          mode: consume
 
       - name: Diagnose synthesis key for vscode-2093 (platform fingerprint)
         run: python -W ignore scripts/diag_ci_key.py

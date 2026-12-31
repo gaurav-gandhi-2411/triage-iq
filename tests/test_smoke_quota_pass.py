@@ -137,7 +137,11 @@ def test_deploy_workflow_wires_the_quota_branch_and_only_that_branch():
 
 def test_post_deploy_workflow_closes_on_pass_and_alerts_on_other_failures():
     wf = _workflow("post-deploy-smoke.yml")
-    assert wf[True]["schedule"][0]["cron"] == "*/30 * * * *"
+    text = (ROOT / ".github" / "workflows" / "post-deploy-smoke.yml").read_text("utf-8")
+    if "schedule" in wf[True]:
+        assert wf[True]["schedule"][0]["cron"] == "*/30 * * * *"
+    else:  # paused until the GCP migration (2026-12-31): the schedule is kept, commented
+        assert "#    - cron: '*/30 * * * *'" in text and "workflow_dispatch" in wf[True]
     job = wf["jobs"]["recheck"]
     assert job["permissions"]["issues"] == "write"
     text = (ROOT / ".github" / "workflows" / "post-deploy-smoke.yml").read_text("utf-8")

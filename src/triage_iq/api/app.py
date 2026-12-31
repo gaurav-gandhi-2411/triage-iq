@@ -35,6 +35,7 @@ from ..models.resolution import (
     repo_slug,
 )
 from ..models.triage import PROVIDER_DEGRADED_STATUS, ConformalIntervalResult, TriagePlan
+from .client_key import client_key, global_daily_cap, global_key
 from .loader import ModelStore
 from .schemas import DependencyStatus, HealthResponse, ServiceInfoResponse, TriageRequest
 
@@ -183,13 +184,9 @@ def _verify_metrics_token(authorization: str | None = Header(default=None)) -> N
 # ---------------------------------------------------------------------------
 
 def _client_ip(request: Request) -> str:
-    """Return real client IP; Cloud Run proxies via X-Forwarded-For."""
-    xff = request.headers.get("X-Forwarded-For")
-    if xff:
-        return xff.split(",")[0].strip()
-    if request.client:
-        return request.client.host
-    return "unknown"
+    """Per-client rate-limit key from the infrastructure-written X-Forwarded-For entry (was the
+    first, client-written entry, so a spoofed header bypassed every limit). See client_key.py."""
+    return client_key(request)
 
 
 limiter = Limiter(key_func=_client_ip)
@@ -312,6 +309,9 @@ def metrics(request: Request, _: None = Depends(_verify_metrics_token)) -> Respo
 @app.post("/triage", response_model=TriagePlan)
 @limiter.limit("10/hour")
 @limiter.limit("30/day")
+# IP-independent cap sized to the Groq free tier (client_key.global_daily_cap): bounds the total
+# even if per-client keys could be multiplied (many real IPs, or a wrong TRIAGE_XFF_TRUSTED_HOPS).
+@limiter.limit(global_daily_cap, key_func=global_key)
 def triage(body: TriageRequest, request: Request) -> JSONResponse:
     """Triage a GitHub issue and return a structured TriagePlan."""
     request_id = str(uuid.uuid4())
@@ -458,6 +458,9 @@ def triage(body: TriageRequest, request: Request) -> JSONResponse:
         body_length=len(body.body),
         total_latency_ms=total_ms,
         status="success",
+        # The limiter's key for this caller; compare with the request log's remoteIp to verify
+        # TRIAGE_XFF_TRUSTED_HOPS on the platform (client_key.py).
+        rate_key=client_key(request),
         predicted_component=plan.predicted_component,
         groq_tokens_total=tokens,
         **{k: v for k, v in meta.items() if k != "total_latency_ms"},

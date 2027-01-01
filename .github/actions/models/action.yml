@@ -1,44 +1,92 @@
-# Put the MANIFEST.sha256-pinned model files under data/, verified, without touching GCS.
+# Put the MANIFEST.sha256-pinned model files under data/, verified, from the PRIVATE Hugging Face
+# dataset (scripts/release_models.py HF_REPO). Never reads GCS; no public fallback.
 #
-# Source: the GitHub release models-<manifest hash> (scripts/release_models.py publish). Release
-# downloads from a public repo carry no bandwidth charge; GCS egress to GitHub runners was the
-# project's main cloud cost (about 650 GiB in Dec 2026, see docs/COST_GUARDRAILS.md).
+# Why private (2026-12-31): the files hold scraped issue text with credential-shaped strings and
+# email addresses. They were briefly public as GitHub release assets (now a draft release).
 #
-# populate: restore the cache; on a miss, download from the release and save the cache. Use it
-#           in exactly one job per workflow run (the job the others `need`).
-# consume:  restore the same cache and never download (--offline). A miss fails the job, so a
-#           run can download at most once.
-# The cache key is the manifest hash, so a download happens only when the manifest changes
-# (or after GitHub evicts the entry: 7 days without access, 10 GB per repo).
-name: Model files from the release
+# Why the cache is encrypted: GitHub lets a pull_request run, including one from a fork, restore
+# caches created on the base branch ("including base branches of forked repositories",
+# docs.github.com dependency-caching). A plain cache of these files would hand them to any fork PR,
+# which runs its own copy of the workflow. The cache holds only ciphertext (AES-256, key derived
+# from HF_TOKEN by openssl -pbkdf2), and runs without the secret cannot read it. Integrity comes
+# from the sha256 check after decryption, not from the cipher.
+#
+# populate: needs hf-token. Restores the cache, downloads on a miss, saves the cache. Use it in
+#           exactly one job per workflow run (the job the others `need`).
+# consume:  needs hf-token (to decrypt). Restores the same cache and never downloads; a miss
+#           fails the job, so a run downloads at most once.
+# The cache key is the manifest hash, so a download happens only when the manifest changes, or
+# after GitHub evicts the entry (7 days without access, 10 GB per repo).
+name: Model files (private Hugging Face dataset)
 description: Restore or fetch the manifest-pinned model files and verify their sha256
 inputs:
   mode:
     description: populate | consume
     required: true
+  hf-token:
+    description: secrets.HF_TOKEN (read access to the private dataset). Required.
+    required: true
 runs:
   using: composite
   steps:
-    - name: Restore model cache
+    # Fail fast and say why. Dependabot runs and fork PR runs get no Actions secrets
+    # (docs.github.com), so the token arrives empty there.
+    - name: Require HF_TOKEN
+      shell: bash
+      env:
+        HF_TOKEN: ${{ inputs.hf-token }}
+      run: |
+        if [ -z "${HF_TOKEN}" ]; then
+          echo "::error title=HF_TOKEN missing::The model files are in a PRIVATE Hugging Face dataset. Add a read-only token as the repository Actions secret HF_TOKEN, and also as a Dependabot secret. Fork PRs get no secrets and cannot run this job. There is no public or Cloud Storage fallback."
+          exit 1
+        fi
+
+    - name: Restore encrypted model cache
       id: cache
       uses: actions/cache/restore@v6
       with:
-        path: .model-assets
-        key: models-${{ hashFiles('data/models/MANIFEST.sha256') }}
+        path: .model-cache
+        key: models-enc-${{ hashFiles('data/models/MANIFEST.sha256') }}
         fail-on-cache-miss: ${{ inputs.mode == 'consume' }}
 
-    - name: Fetch from the release (populate, cache miss only) and place under data/
+    - name: Decrypt the cache (an entry that does not decrypt counts as a miss)
+      if: steps.cache.outputs.cache-hit == 'true'
       shell: bash
       env:
+        HF_TOKEN: ${{ inputs.hf-token }}
+      run: |
+        set -o pipefail
+        mkdir -p .model-assets
+        if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:HF_TOKEN \
+             -in .model-cache/models.tar.enc | tar -x -C .model-assets; then
+          echo "::warning::model cache could not be decrypted; treating it as a miss"
+          rm -rf .model-assets
+        fi
+
+    - name: Fetch missing files (populate only) and place them under data/
+      shell: bash
+      env:
+        HF_TOKEN: ${{ inputs.hf-token }}
         MODELS_OFFLINE: ${{ inputs.mode == 'consume' && '1' || '0' }}
       run: python3 scripts/release_models.py fetch
 
-    - name: Save model cache
+    - name: Encrypt for the cache
+      if: inputs.mode == 'populate' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        HF_TOKEN: ${{ inputs.hf-token }}
+      run: |
+        set -o pipefail
+        mkdir -p .model-cache
+        tar -c -C .model-assets . | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
+          -pass env:HF_TOKEN -out .model-cache/models.tar.enc
+
+    - name: Save encrypted model cache
       if: inputs.mode == 'populate' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
-        path: .model-assets
-        key: models-${{ hashFiles('data/models/MANIFEST.sha256') }}
+        path: .model-cache
+        key: models-enc-${{ hashFiles('data/models/MANIFEST.sha256') }}
 
     # Local hash check only. The old drift guard (scripts/verify_model_manifest.py) re-downloaded
     # every file from GCS to check it, doubling the egress of every job.

@@ -58,8 +58,8 @@ Outside GCP, all $0 today:
 
 | Service | Limit (VERIFIED where quoted) | Use |
 |---|---|---|
-| GitHub release assets | "Each file included in a release must be under 2 GiB." "There is no limit on the total size of a release, nor bandwidth usage." "Up to 1000 release assets may be associated with a single release." (docs.github.com, about-releases) | Model files for CI, release `models-<manifest hash>`, 21 assets, 939,813,363 bytes |
-| GitHub Actions cache | 10 GB per repo; entries unused for 7 days are evicted (BELIEVED) | `.model-assets`, keyed on `MANIFEST.sha256`, about 0.9 GB |
+| Hugging Face private storage | Free user or org: "Best-effort" public storage, "100GB" private storage (huggingface.co/docs/hub/storage-limits, read 2026-12-31) | Model files for CI, private dataset `gauravgandhi2411/triageiq-ci-models`, tag `models-<manifest hash>`, 21 files, 939,813,363 bytes. Was a public GitHub release until 2026-12-31 (now a draft): the files hold scraped issue text. |
+| GitHub Actions cache | 10 GB per repo; entries unused for 7 days are evicted (BELIEVED) | `.model-cache`, the model files encrypted with HF_TOKEN (fork PRs can restore base-branch caches), keyed on `MANIFEST.sha256`: 939,861,649 bytes per entry (`gh cache list`, 2027-01-01). The plaintext `models-<hash>` entries were deleted on 2027-01-01 |
 | GitHub Actions minutes | "GitHub Actions usage is free for standard GitHub-hosted runners in public repositories" (docs.github.com/en/actions/concepts/billing-and-usage, read 2027-01-01) | CI |
 | Groq | free-tier tokens per day (TPD) per model | `/triage`, recordings, smoke tests |
 | Hugging Face Spaces | free CPU Space | demo UI |
@@ -78,7 +78,7 @@ bytes on 12-29 and 12-30 hour by hour; the rest is retries and one cancelled ste
 **Cost.** About $67 in Dec and $91 in Oct at $0.12/GiB (price VERIFIED 2027-01-01, [S2]), before tax.
 
 **Fix.**
-- CI fetches the files from a GitHub release, at most once per run and only when the manifest
+- CI fetches the files from a private Hugging Face dataset (HF_TOKEN), at most once per run and only when the manifest
   changes (actions/cache).
 - The drift guard hashes the downloaded files instead of downloading them again.
 - One run per commit.

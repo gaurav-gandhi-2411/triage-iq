@@ -151,7 +151,7 @@ class ModelStore:
         processed_dir = data_dir / "processed"
 
         with _timed("manifest_drift_check"):
-            _check_manifest_drift(data_dir)  # warn-not-crash: image-baked artifact integrity
+            _check_manifest_drift(data_dir)  # fail closed: raises before any file is unpickled
 
         key = (groq_api_key if groq_api_key else os.environ.get("GROQ_API_KEY", "")).strip()
         # 2026-08-29: single source of truth is Settings.triage_max_tokens (config.py); this
@@ -500,48 +500,57 @@ def _load_train(processed_dir: Path, slug: str) -> pd.DataFrame:
     raise FileNotFoundError(f"No train split for {slug} in {processed_dir}")
 
 
-def _check_manifest_drift(data_dir: Path) -> None:
-    """Compare image-baked artifacts against MANIFEST.sha256.
+class ArtifactDriftError(RuntimeError):
+    """An image-baked artifact is missing or differs from MANIFEST.sha256: the service must not start."""
 
-    Catches image-level corruption (stale artifact baked into the Docker layer).
-    GCS-level drift is caught earlier by the deploy-gate step in deploy.yml.
-    Warns with ARTIFACT_DRIFT: prefix and does NOT crash — the API stays up.
+
+def _check_manifest_drift(data_dir: Path) -> None:
+    """Refuse to start unless every artifact MANIFEST.sha256 lists is present and matches it.
+
+    Runs before any model is loaded. The .pkl/.joblib files are unpickled, which runs code, so a
+    file that differs from the manifest must never reach a loader. This used to log ARTIFACT_DRIFT
+    and carry on, which loaded the drifted file anyway. It now fails closed: a missing, empty or
+    malformed manifest, a missing file, or a sha256 mismatch all raise ArtifactDriftError, the
+    lifespan startup fails, and Cloud Run keeps serving the previous revision.
     """
     import hashlib
 
     manifest = data_dir / "models" / "MANIFEST.sha256"
-    if not manifest.exists():
-        logger.warning(
-            "ARTIFACT_DRIFT: MANIFEST.sha256 not found at %s — skipping drift check. "
-            "Run python scripts/publish_models.py to generate and commit the manifest.",
-            manifest,
+    if not manifest.is_file():
+        raise ArtifactDriftError(
+            f"ARTIFACT_DRIFT: MANIFEST.sha256 not found at {manifest}; refusing to load model files "
+            "that cannot be verified. The image must ship data/models/MANIFEST.sha256."
         )
-        return
 
     lines = [ln.strip() for ln in manifest.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not lines:
+        raise ArtifactDriftError(f"ARTIFACT_DRIFT: {manifest} lists no artifacts")
     drifted: list[str] = []
     for line in lines:
-        expected, rel_path = line.split("  ", 1)
+        expected, sep, rel_path = line.partition("  ")
+        if not sep or len(expected) != 64 or not rel_path:
+            raise ArtifactDriftError(f"ARTIFACT_DRIFT: malformed MANIFEST.sha256 line: {line!r}")
         # rel_path is repo-relative (e.g. data/models/foo.pkl or data/processed/bar.parquet)
-        filename = rel_path.removeprefix("data/")
-        p = data_dir / filename
-        if not p.exists():
-            logger.warning("ARTIFACT_DRIFT: missing %s", rel_path)
-            drifted.append(rel_path)
+        p = data_dir / rel_path.removeprefix("data/")
+        if not p.is_file():
+            logger.error("ARTIFACT_DRIFT: missing %s", rel_path)
+            drifted.append(f"{rel_path} (missing)")
             continue
-        actual = hashlib.sha256(p.read_bytes()).hexdigest()
-        if actual != expected:
-            logger.warning(
+        h = hashlib.sha256()
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):  # 1 MiB: files reach ~320 MiB
+                h.update(chunk)
+        actual = h.hexdigest()
+        if actual != expected.lower():
+            logger.error(
                 "ARTIFACT_DRIFT: %s — manifest=%s actual=%s",
                 rel_path, expected[:16], actual[:16],
             )
-            drifted.append(rel_path)
+            drifted.append(f"{rel_path} (sha256 mismatch)")
 
     if drifted:
-        logger.warning(
-            "ARTIFACT_DRIFT: %d/%d artifact(s) do not match MANIFEST.sha256. "
-            "Re-deploy after running python scripts/publish_models.py.",
-            len(drifted), len(lines),
+        raise ArtifactDriftError(
+            f"ARTIFACT_DRIFT: {len(drifted)}/{len(lines)} artifact(s) do not match MANIFEST.sha256, "
+            f"refusing to start: {', '.join(drifted)}"
         )
-    else:
-        logger.info("Manifest check: all %d artifacts verified OK", len(lines))
+    logger.info("Manifest check: all %d artifacts verified OK", len(lines))

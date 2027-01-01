@@ -20,7 +20,7 @@ on:
 #      - 'docker/Dockerfile.prod'            # the image recipe itself
 #      - 'reports/eval_summary.json'         # baked in, served live by /eval/summary
 #      - 'reports/eval_baseline.json'        # baked in, read as current_llm_baseline
-#      - 'data/models/MANIFEST.sha256'       # baked in; files come from the release, by hash
+#      - 'data/models/MANIFEST.sha256'       # baked in; files come from the private HF dataset, by hash
 #      - 'scripts/release_models.py'         # fetches and verifies those files
 #      - '.github/actions/models/**'         # the fetch/cache action this job uses
 #      - 'scripts/smoke_triage_verdict.py'   # run by this job as the smoke-test verdict
@@ -68,10 +68,11 @@ jobs:
 
       # Release assets, cached by manifest hash and sha256-verified; no GCS read (was: a GCS
       # drift guard that downloaded every file, then a second full GCS download).
-      - name: Model files (release, cached, verified)
+      - name: Model files (private HF dataset, cached, verified)
         uses: ./.github/actions/models
         with:
           mode: populate
+          hf-token: ${{ secrets.HF_TOKEN }}
 
       - name: Build and push image
         run: |

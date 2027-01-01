@@ -41,7 +41,7 @@ below are read from the live service and the repo on 2026-12-31 (VERIFIED unless
 |---|---|
 | Region | us-central1 (Cloud Run free tier and lower prices, BELIEVED) |
 | CPU / memory | 2 vCPU / 4 GiB |
-| Instances | min 0, max 3 per revision (service-level max was 10) |
+| Instances | min 0, max 1 per revision (`deploy.yml`; was 3 until 2027-01; service-level max was 10). One instance caps spend and makes the in-memory rate limits global |
 | Concurrency / timeout | 8 / 300 s |
 | CPU allocation | request-based (`--cpu-throttling`), startup CPU boost on |
 | Startup probe | `httpGet /health :8080`, timeout 10 s, period 10 s, failureThreshold 30 |

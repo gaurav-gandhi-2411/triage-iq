@@ -7,12 +7,18 @@ this file covers how often and how long it may run. Every rule fails the build.
 
   P1  `push` must name specific branches (no `on: push`, no `**`, no branches-ignore).
   P2  every workflow except deploy.yml has `concurrency` with a group and cancel-in-progress: true,
-      so 300 quick commits leave one run, not 300.
+      so 300 quick commits leave one run, not 300. The group must not contain run_id, run_number,
+      run_attempt or a sha (a per-run group never cancels anything). A workflow whose only trigger
+      is workflow_call is exempt: it runs inside its caller's concurrency.
   P3  every job has timeout-minutes (a positive integer, at most 180).
   P4  no schedule fires more often than hourly (cron evaluated over a full leap year; a
       commented-out, paused schedule is evaluated too, so re-enabling it cannot break the rule).
+  P5  no `pull_request_target` trigger (it runs with secrets on fork PRs) and no workflow that
+      dispatches another (`gh workflow run`, the /dispatches API): a loop would bypass P2.
   C4  this file is part of the required `test` check: ci.yml runs `pytest tests/` whole, on every
-      pull_request and on push to main, with no path filter.
+      pull_request and on push to main, with no path filter. The pytest step is exactly one
+      command in command position (no `||`, `;`, `&&`, pipe, `set +e`, `exit 0`), with no step
+      `if`, `continue-on-error` or `timeout-minutes`, and PYTEST_ADDOPTS is never set.
 """
 
 from __future__ import annotations
@@ -77,8 +83,22 @@ def push_violations(doc: dict[str, Any]) -> list[str]:
 
 
 # ------------------------------------------------------------------------------ P2: concurrency
+# A group that differs on every run (or every commit) never has a second run to cancel.
+_PER_RUN_GROUP = re.compile(r"run_id|run_number|run_attempt|\bsha\b|head_commit", re.I)
+
+
+def is_workflow_call_only(doc: dict[str, Any]) -> bool:
+    """True when `workflow_call` is the only trigger: the run belongs to the caller's concurrency."""
+    on = _on(doc)
+    if isinstance(on, str):
+        return on == "workflow_call"
+    if isinstance(on, list):
+        return on == ["workflow_call"]
+    return isinstance(on, dict) and set(on) == {"workflow_call"}
+
+
 def concurrency_violations(name: str, doc: dict[str, Any]) -> list[str]:
-    if name in CANCEL_EXEMPT:
+    if name in CANCEL_EXEMPT or is_workflow_call_only(doc):
         return []
     conc = doc.get("concurrency")
     if not isinstance(conc, dict):
@@ -87,6 +107,8 @@ def concurrency_violations(name: str, doc: dict[str, Any]) -> list[str]:
     group = conc.get("group")
     if not isinstance(group, str) or not group.strip():
         out.append("concurrency.group is missing or empty")
+    elif _PER_RUN_GROUP.search(group):
+        out.append(f"concurrency.group {group!r} differs on every run, so nothing is cancelled")
     if conc.get("cancel-in-progress") is not True:
         out.append(f"cancel-in-progress must be true, got {conc.get('cancel-in-progress')!r}")
     return out
@@ -211,7 +233,11 @@ def schedule_violations(crons: list[str]) -> list[str]:
     return out
 
 
-_PAUSED_CRON = re.compile(r"^\s*#\s*-\s*cron:\s*['\"]([^'\"]+)['\"]", re.MULTILINE)
+# A commented-out `- cron:` entry: single-quoted, double-quoted or unquoted, optional trailing
+# comment. Prose after an unquoted cron fails to parse, which is refused (fail closed).
+_PAUSED_CRON = re.compile(
+    r"^\s*#+\s*-\s*cron:\s*(?:'([^']*)'|\"([^\"]*)\"|([^#\n]*?))\s*(?:#.*)?$", re.MULTILINE
+)
 
 
 def crons_of(doc: dict[str, Any], text: str = "") -> tuple[list[str], list[str]]:
@@ -228,7 +254,8 @@ def crons_of(doc: dict[str, Any], text: str = "") -> tuple[list[str], list[str]]
             live.append(item["cron"])
     elif (isinstance(on, str) and on == "schedule") or (isinstance(on, list) and "schedule" in on):
         raise ValueError("`schedule` trigger without a cron")
-    return live, _PAUSED_CRON.findall(text)
+    paused = [(m[1] or m[2] or m[3] or "").strip() for m in _PAUSED_CRON.finditer(text)]
+    return live, paused
 
 
 def schedule_problems(doc: dict[str, Any], text: str = "") -> list[str]:
@@ -243,36 +270,100 @@ def schedule_problems(doc: dict[str, Any], text: str = "") -> list[str]:
         return [f"unparseable schedule (refused, fail closed): {e}"]
 
 
+# --------------------------------------------------------------- P5: fork secrets, self-dispatch
+_DISPATCH = re.compile(r"gh\s+workflow\s+(?:run|enable)|/dispatches\b|createWorkflowDispatch")
+
+
+def trigger_and_dispatch_violations(doc: dict[str, Any], text: str) -> list[str]:
+    on = _on(doc)
+    triggers = set(on) if isinstance(on, (dict, list)) else {on}
+    out = []
+    if "pull_request_target" in triggers:
+        out.append("pull_request_target runs with secrets on fork PRs")
+    out += [
+        f"dispatches a workflow (bypasses P2): {ln}"
+        for ln in _logical_lines(text)
+        if _DISPATCH.search(ln)
+    ]
+    return out
+
+
 # --------------------------------------------------------------------------- C4: required check
 _TEST_CMD = re.compile(r"(?:^|\s)pytest\s+tests/(?=\s|$)")
+# -k/-m in any short-flag cluster (`-kfoo`, `-vk x`), and the options that select fewer tests.
 _NARROWING = re.compile(
-    r"(?:^|\s)(?:-k|-m|--deselect|--ignore|--ignore-glob|--collect-only|--co)\b"
+    r"(?:^|\s)(?:-[A-Za-z]*[km]|--deselect\b|--ignore\b|--ignore-glob\b|--collect-only\b|--co\b|"
+    r"--lf\b|--last-failed\b|--sw\b|--stepwise\b)"
 )
+# Exactly one command, in command position: no chaining, pipe, redirect or substitution.
+_PYTEST_ONLY = re.compile(r"^(?!.*\$\()(?:python3?\s+-m\s+)?pytest\s+tests/(?:\s[^;&|<>`]*)?$")
+_SHELL_HIDES_EXIT = re.compile(r"[;&|]|\btrue\b|\bexit\b")
+
+
+def _logical_lines(run: str) -> list[str]:
+    """Non-comment, non-blank lines of a run block, backslash continuations joined."""
+    out: list[str] = []
+    cur = ""
+    for raw in run.splitlines():
+        if not cur and raw.lstrip().startswith("#"):
+            continue
+        if raw.rstrip().endswith("\\"):
+            cur += raw.rstrip()[:-1].strip() + " "
+            continue
+        if ln := (cur + raw.strip()).strip():
+            out.append(ln)
+        cur = ""
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def _pytest_step_violations(step: dict[str, Any], line: str) -> list[str]:
+    out = []
+    if not _PYTEST_ONLY.match(line):
+        out.append(f"the pytest step must be exactly one pytest command, got {line!r}")
+    # only what follows `pytest`: `python -m pytest` has its own -m
+    elif _NARROWING.search(line.split("pytest", 1)[1]):
+        out.append(f"pytest command is narrowed (-k/-m/--deselect/--ignore): {line!r}")
+    for key in ("if", "continue-on-error", "timeout-minutes"):
+        if key in step:
+            out.append(f"the pytest step has `{key}`")
+    return out
 
 
 def ci_required_check_violations(doc: dict[str, Any], pyproject_text: str) -> list[str]:
-    """ci.yml must run the whole tests/ directory on every PR and on push to main."""
+    """ci.yml must run the whole tests/ directory on every PR and on push to main, and the
+    pytest exit code must decide the job."""
     out = []
     job = (doc.get("jobs") or {}).get("test")
     if not isinstance(job, dict):
         return ["ci.yml has no job named `test` (the required check)"]
     if "if" in job or job.get("continue-on-error"):
         out.append("job `test` is conditional or continue-on-error")
-    cmds = [
-        s["run"]
-        for s in job.get("steps") or []
-        if isinstance(s, dict) and isinstance(s.get("run"), str) and _TEST_CMD.search(s["run"])
-    ]
-    if not cmds:
-        out.append("job `test` has no step running `pytest tests/`")
+    for label, scope in (("workflow", doc), ("job", job)):
+        if "PYTEST_ADDOPTS" in (scope.get("env") or {}):
+            out.append(f"PYTEST_ADDOPTS is set in {label} env")
+        shell = ((scope.get("defaults") or {}).get("run") or {}).get("shell")
+        if isinstance(shell, str) and _SHELL_HIDES_EXIT.search(shell):
+            out.append(f"{label} default shell can hide an exit code: {shell!r}")
+    found = False
     for step in job.get("steps") or []:
-        run = step.get("run") if isinstance(step, dict) else None
-        if isinstance(run, str) and _TEST_CMD.search(run):
-            # only what follows `pytest`: `python -m pytest` has its own -m
-            if _NARROWING.search(run.split("pytest", 1)[1]):
-                out.append(f"pytest command is narrowed (-k/-m/--deselect/--ignore): {run!r}")
-            if "if" in step or step.get("continue-on-error"):
-                out.append("the pytest step is conditional or continue-on-error")
+        if not isinstance(step, dict):
+            continue
+        run = step.get("run") if isinstance(step.get("run"), str) else ""
+        if "PYTEST_ADDOPTS" in (step.get("env") or {}) or "PYTEST_ADDOPTS" in run:
+            out.append("PYTEST_ADDOPTS is set in the test job")
+        shell = step.get("shell")
+        if isinstance(shell, str) and _SHELL_HIDES_EXIT.search(shell):
+            out.append(f"step shell can hide an exit code: {shell!r}")
+        lines = _logical_lines(run)
+        if any(_TEST_CMD.search(ln) for ln in lines):
+            found = True
+            out += _pytest_step_violations(
+                step, lines[0] if len(lines) == 1 else " && ".join(lines)
+            )
+    if not found:
+        out.append("job `test` has no step running `pytest tests/`")
     if _NARROWING.search(next(iter(re.findall(r"addopts\s*=\s*\"([^\"]*)\"", pyproject_text)), "")):
         out.append("pyproject addopts narrows the test selection")
     on = _on(doc)
@@ -307,6 +398,12 @@ def test_push_never_triggers_on_all_branches(path: Path):
 def test_every_workflow_cancels_superseded_runs(path: Path):
     doc = yaml.safe_load(path.read_text("utf-8"))
     assert not (v := concurrency_violations(path.name, doc)), f"{path.name}: {v}"
+
+
+@pytest.mark.parametrize("path", _workflow_files(), ids=lambda p: p.name)
+def test_no_pull_request_target_and_no_workflow_dispatch_chains(path: Path):
+    text = path.read_text("utf-8")
+    assert not (v := trigger_and_dispatch_violations(yaml.safe_load(text), text)), v
 
 
 def test_deploy_exemption_is_only_deploy_yml():
@@ -374,6 +471,16 @@ def test_concurrency_detector_catches_the_shapes_it_must():
         base + "concurrency:\n  group: ''\n  cancel-in-progress: true",
         base + "concurrency:\n  group: g\n  cancel-in-progress: ${{ github.ref != 'main' }}",
         base + "concurrency:\n  group: g\n  cancel-in-progress: 'true'",
+        # a group that differs on every run (or commit) never cancels anything
+        base + "concurrency:\n  group: ci-${{ github.run_id }}\n  cancel-in-progress: true",
+        base + "concurrency:\n  group: ci-${{ github.run_number }}\n  cancel-in-progress: true",
+        base + "concurrency:\n  group: ci-${{ github.run_attempt }}\n  cancel-in-progress: true",
+        base + "concurrency:\n  group: ci-${{ github.sha }}\n  cancel-in-progress: true",
+        base + "concurrency:\n  group: ci-${{ github['sha'] }}\n  cancel-in-progress: true",
+        base + "concurrency:\n  group: ${{ github.event.pull_request.head.sha }}\n"
+        "  cancel-in-progress: true",
+        base + "concurrency:\n  group: ${{ github.ref }}-${{ GITHUB.RUN_ID }}\n"
+        "  cancel-in-progress: true",
     ):
         assert concurrency_violations("ci.yml", _doc(bad)), bad
     assert not concurrency_violations(
@@ -383,6 +490,43 @@ def test_concurrency_detector_catches_the_shapes_it_must():
     # only the exempt file may queue
     assert not concurrency_violations("deploy.yml", _doc(base + "concurrency:\n  group: g"))
     assert concurrency_violations("other.yml", _doc(base + "concurrency:\n  group: g"))
+
+
+def test_workflow_call_only_workflows_are_exempt_from_concurrency():
+    """A reusable workflow runs inside its caller's concurrency; any other trigger mixed in
+    (it can also be started directly) brings the rule back."""
+    for on in ("on: workflow_call", "on: [workflow_call]", "on:\n  workflow_call:\n    inputs: {}"):
+        wf = _doc(on + "\njobs: {}")
+        assert is_workflow_call_only(wf), on
+        assert not concurrency_violations("reusable.yml", wf), on
+    for on in (
+        "on: [workflow_call, push]",
+        "on:\n  workflow_call:\n  workflow_dispatch:",
+        "on: push",
+        "on: workflow_dispatch",
+        "name: no triggers",
+    ):
+        wf = _doc(on + "\njobs: {}")
+        assert not is_workflow_call_only(wf), on
+        assert concurrency_violations("reusable.yml", wf), on
+
+
+def test_pull_request_target_and_workflow_dispatch_chains_are_refused():
+    def v(text: str) -> list[str]:
+        return trigger_and_dispatch_violations(_doc(text), text)
+
+    for bad in (
+        "on: pull_request_target",
+        "on: [push, pull_request_target]",
+        "on:\n  pull_request_target:\n    types: [opened]",
+        "on: push\njobs:\n  j:\n    steps:\n      - run: gh workflow run ci.yml",
+        "on: push\njobs:\n  j:\n    steps:\n      - run: gh \\\n          workflow \\\n          run x.yml",
+        "on: push\njobs:\n  j:\n    steps:\n      - run: gh api repos/o/r/actions/workflows/x.yml/dispatches",
+        "on: push\njobs:\n  j:\n    steps:\n      - run: gh workflow enable x.yml",
+    ):
+        assert v(bad), bad
+    assert not v("on: pull_request\njobs:\n  j:\n    steps:\n      - run: echo hi")
+    assert not v("on: push\n# gh workflow run ci.yml (paused)\njobs: {}")
 
 
 def test_timeout_detector_catches_the_shapes_it_must():
@@ -479,6 +623,26 @@ def test_schedule_problems_reads_live_and_paused_crons():
     assert schedule_problems(_doc(paused), paused)  # re-enabling it would break the rule
     ok = "on:\n#  schedule:\n#    - cron: '0 * * * *'\n  workflow_dispatch:\n"
     assert not schedule_problems(_doc(ok), ok)
+    # paused crons in every spelling: unquoted, double-quoted, trailing comment, doubled #
+    for spelling in (
+        "#  - cron: 0,30 * * * *",
+        "#    - cron: */30 * * * *",
+        '#  - cron: "*/30 * * * *"',
+        "#  - cron: '*/30 * * * *'   # twice an hour",
+        "#  - cron: */30 * * * *  # twice an hour",
+        "##  - cron: */30 * * * *",
+    ):
+        text = f"on:\n#  schedule:\n{spelling}\n  workflow_dispatch:\n"
+        assert schedule_problems(_doc(text), text), spelling
+    for fine in (
+        "#  - cron: 0 * * * *",
+        "#  - cron: 17 3 2 * *  # monthly",
+        '#  - cron: "0 6 * * *"',
+    ):
+        text = f"on:\n#  schedule:\n{fine}\n  workflow_dispatch:\n"
+        assert not schedule_problems(_doc(text), text), fine
+    prose = "on:\n#  - cron: see the docs\n  workflow_dispatch:\n"
+    assert schedule_problems(_doc(prose), prose)  # unparseable: refused
     monthly = "on:\n  schedule:\n    - cron: '17 3 2 * *'\n"
     assert not schedule_problems(_doc(monthly), monthly)
     two = "on:\n  schedule:\n    - cron: '0 * * * *'\n    - cron: '30 * * * *'\n"
@@ -498,6 +662,7 @@ jobs:
     steps:
       - run: python -m pytest tests/ --no-header
 """
+_CI_RUN = "run: python -m pytest tests/ --no-header"
 _PYPROJECT_OK = '[tool.pytest.ini_options]\naddopts = "--cov=src -v"\n'
 
 
@@ -518,7 +683,56 @@ def test_required_check_detector_catches_the_shapes_it_must():
         _CI_GOOD.replace("  pull_request:\n", ""),
         _CI_GOOD.replace("    branches: [main]", "    branches: [dev]"),
         _CI_GOOD.replace("    branches: [main]", "    branches: [main]\n    paths: ['src/**']"),
+        # the pytest exit code must decide the job: one command, in command position
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ || true"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ ; true"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ && echo done"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ | tee out.txt"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ > out.txt"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ --no-header; exit 0"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ -kfoo"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ -vk foo"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ --lf"),
+        _CI_GOOD.replace("pytest tests/ --no-header", "echo pytest tests/ # not run"),
+        _CI_GOOD.replace(_CI_RUN, "run: |\n          pytest tests/\n          exit 0"),
+        _CI_GOOD.replace(_CI_RUN, "run: |\n          pytest tests/\n          echo done"),
+        _CI_GOOD.replace(
+            _CI_RUN, "run: |\n          set +e\n          pytest tests/\n          true"
+        ),
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ $(echo -k no)"),
+        _CI_GOOD.replace("      - run:", "      - timeout-minutes: 1\n        run:"),
+        _CI_GOOD.replace("      - run:", "      - if: always()\n        run:"),
+        _CI_GOOD.replace("      - run:", "      - continue-on-error: ${{ true }}\n        run:"),
+        _CI_GOOD.replace("      - run:", "      - shell: bash {0} || true\n        run:"),
+        _CI_GOOD.replace("      - run:", "      - env: {PYTEST_ADDOPTS: --co}\n        run:"),
+        _CI_GOOD.replace("    steps:", "    env: {PYTEST_ADDOPTS: -k nothing}\n    steps:"),
+        _CI_GOOD.replace("jobs:", "env:\n  PYTEST_ADDOPTS: --collect-only\njobs:"),
+        _CI_GOOD.replace(
+            "    steps:", "    defaults:\n      run:\n        shell: bash || true\n    steps:"
+        ),
+        _CI_GOOD.replace(
+            "      - run:", "      - run: echo PYTEST_ADDOPTS=-k_x >> $GITHUB_ENV\n      - run:"
+        ),
+        # only a comment mentions the command: no real step runs it
+        _CI_GOOD.replace(
+            "run: python -m pytest tests/ --no-header",
+            "run: |\n          # pytest tests/\n          true",
+        ),
     ):
         assert ci_required_check_violations(_doc(bad), _PYPROJECT_OK), bad
+    # continuation lines are one command; a comment line above it is not a second one
+    for good in (
+        _CI_GOOD.replace("pytest tests/ --no-header", "pytest tests/ \\\n          --no-header"),
+        _CI_GOOD.replace(
+            "run: python -m pytest",
+            "run: |\n          # the whole suite\n          python -m pytest",
+        ),
+        _CI_GOOD.replace("python -m pytest", "pytest"),
+        _CI_GOOD.replace("python -m", "python3 -m"),
+        _CI_GOOD.replace(
+            "      - run:", "      - env:\n          GROQ_API_KEY: dummy\n        run:"
+        ),
+    ):
+        assert not ci_required_check_violations(_doc(good), _PYPROJECT_OK), good
     narrowed = '[tool.pytest.ini_options]\naddopts = "--ignore=tests/test_workflow_policy.py"\n'
     assert ci_required_check_violations(_doc(_CI_GOOD), narrowed)

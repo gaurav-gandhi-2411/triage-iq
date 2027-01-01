@@ -31,9 +31,9 @@ name: Health Monitor
 # column 1 of the three schedule lines below and point the URL at the new service.
 on:
 #  schedule:
-#    # Every 30 minutes nominal -- see the SECONDARY-check comment above for why the real
-#    # interval is wider and why that's now covered by the GCP uptime check instead.
-#    - cron: '*/30 * * * *'
+#    # Hourly at most (tests/test_workflow_policy.py rejects anything more frequent). The real
+#    # interval on this low-activity repo is wider than nominal (GitHub throttles it).
+#    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       simulate:
@@ -70,6 +70,7 @@ jobs:
     # 0050) intact. billing.viewer is not bindable at the project level (confirmed: GCP rejects
     # it with INVALID_ARGUMENT) -- roles/browser is the correct minimal role for this read.
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # measured <30 s
     permissions:
       contents: read
       id-token: write
@@ -133,6 +134,7 @@ jobs:
     # this very import; reading the actual module is the only way this check can't go stale the
     # same way the thing it monitors just did.
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # measured <30 s
     permissions:
       contents: read
       id-token: write
@@ -211,6 +213,7 @@ jobs:
 
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # two attempts of at most 90 s each
     outputs:
       failure_kind: ${{ steps.health.outputs.failure_kind }}
     steps:
@@ -230,7 +233,7 @@ jobs:
           # to ~180s before considering an instance failed, so 90s here still fails well before
           # that ceiling while giving a real cold start comfortable margin. Two attempts (not
           # one) absorb the rare case where the checked instance scales down between connect
-          # and response; worst case ~190s total, negligible against the 30min run cadence.
+          # and response; worst case ~190s total, negligible against the hourly run cadence.
           #
           # 2026-08-14: the 20s -> 90s fix above made the check stop false-failing, but left it
           # binary -- an 85s cold start passed silently and an 91s one read as an outage. So it
@@ -313,6 +316,7 @@ jobs:
     # Only on a manual dispatch with simulate != none; skipped on every scheduled run.
     if: github.event_name == 'workflow_dispatch' && inputs.simulate != 'none'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       failure_kind: ${{ steps.sim.outputs.failure_kind }}
     steps:
@@ -329,6 +333,7 @@ jobs:
     # fired on every failed run without being acted on. This opens (or comments on) a labelled
     # GitHub issue instead, using only the default GITHUB_TOKEN -- no new secret.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [billing-check, model-availability-check, check, alert-selftest]
     if: always() && contains(needs.*.result, 'failure')
     permissions:

@@ -3,7 +3,7 @@ name: Post-deploy smoke (after a quota pass)
 # deploy.yml promotes a revision on a QUOTA PASS (/triage degraded only on rate_limited_tpd,
 # 2026-10-12) and opens an issue labelled smoke-pending-quota. This workflow is what makes that
 # safe: while such an issue is open it re-runs the FULL smoke check against the live service
-# every 30 minutes. With no pending issue it does nothing and spends zero Groq tokens.
+# hourly. With no pending issue it does nothing and spends zero Groq tokens.
 #
 #   real pass            -> comment on the pending issue and close it
 #   still rate_limited_tpd -> leave it open (the pool has not recovered yet)
@@ -15,12 +15,13 @@ name: Post-deploy smoke (after a quota pass)
 # To re-enable, delete the `#` in column 1 of the two schedule lines below.
 on:
 #  schedule:
-#    - cron: '*/30 * * * *'
+#    - cron: '0 * * * *'
   workflow_dispatch:
 
 concurrency:
+  # A newer recheck supersedes an older one (each run takes ~5 s), so cancel.
   group: post-deploy-smoke
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   SERVICE_URL: https://triageiq-api-1014562031321.us-central1.run.app
@@ -28,6 +29,7 @@ env:
 jobs:
   recheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write

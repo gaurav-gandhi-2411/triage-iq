@@ -46,6 +46,8 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Last successful deploy job ran 8m11s (run 52789841347).
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write  # for Workload Identity Federation (preferred over SA key)
@@ -272,7 +274,7 @@ jobs:
               '',
               `Deploy run: ${runUrl} (commit ${context.sha})`,
               '',
-              'post-deploy-smoke.yml re-runs the full smoke test every 30 min while this issue is open, closes it on a real pass, and opens a `post-deploy-smoke-alert` issue on any other failure.',
+              'post-deploy-smoke.yml re-runs the full smoke test hourly while this issue is open, closes it on a real pass, and opens a `post-deploy-smoke-alert` issue on any other failure.',
             ].join('\n');
             const open = await github.rest.issues.listForRepo({
               owner: context.repo.owner, repo: context.repo.repo, state: 'open', labels: labels.join(','),

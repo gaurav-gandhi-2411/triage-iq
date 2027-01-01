@@ -68,9 +68,13 @@ push. This catches the exact failure mode from the calibration gap.
 `_check_manifest_drift(models_dir)` is called from `ModelStore.load_all()` during
 API startup. It hashes each image-baked artifact and compares to `MANIFEST.sha256`.
 
-- **Does NOT crash** — logs `ARTIFACT_DRIFT:` warnings and continues. The API stays
-  up; a stale image is surfaced to operators via logs/alerts rather than taking down
-  the service.
+- **Fails closed (changed 2027-01-01).** A missing, empty or malformed manifest, a
+  missing file, or a sha256 mismatch raises `ArtifactDriftError` before any model is
+  loaded, so startup fails and Cloud Run keeps serving the previous revision. The
+  original design logged `ARTIFACT_DRIFT:` and continued, which loaded the drifted
+  file anyway; the `.pkl`/`.joblib` files are unpickled, which runs code, so a file
+  that differs from the manifest must never be loaded.
+  `tests/test_startup_manifest_guard.py` plants each failure.
 - **Scope:** catches image-layer corruption or a Docker cache that captured a stale
   artifact after GCS was correctly updated. The deploy gate (Piece 3) catches GCS
   drift before the image is built; the startup assertion is the last-resort check on

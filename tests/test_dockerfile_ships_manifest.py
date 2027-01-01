@@ -1,8 +1,9 @@
 """The prod image must carry MANIFEST.sha256 and every artifact it lists.
 
-loader._check_manifest_drift logs "MANIFEST.sha256 not found ... skipping drift check" and returns
-when the file is absent, so an image without it passes every deploy gate while the runtime check
-silently does nothing (observed on revision triageiq-api-00042-ves, 2026-10-07).
+loader._check_manifest_drift used to log "MANIFEST.sha256 not found ... skipping drift check" and
+return, so an image without it passed every deploy gate while the runtime check silently did nothing
+(observed on revision triageiq-api-00042-ves, 2026-10-07). It now refuses to start instead, so an
+image missing the manifest or any listed file would fail at startup: this test catches it at build.
 """
 
 from __future__ import annotations

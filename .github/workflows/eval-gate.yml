@@ -34,9 +34,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           docs_only=false
+          # --no-renames: a move from src/ to docs/ lists the old path too, so it is not docs-only.
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] \
              && git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null \
-             && changed="$(git diff --name-only "$BASE_SHA" HEAD)" && [ -n "$changed" ]; then
+             && changed="$(git diff --no-renames --name-only "$BASE_SHA" HEAD)" && [ -n "$changed" ]; then
             if ! printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$'; then
               docs_only=true
             fi

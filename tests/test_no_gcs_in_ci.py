@@ -72,6 +72,36 @@ def test_workflow_has_no_gcs_read(path: Path):
     assert not found, f"{path.relative_to(ROOT)} reads GCS: {found}"
 
 
+# The model files moved off a public GitHub release (it held scraped issue text) to a private HF
+# dataset that scripts/release_models.py reads with HF_TOKEN. A workflow or action step fetching
+# from a GitHub release or raw.githubusercontent.com would reopen that path with no token.
+PUBLIC_FETCH = re.compile(
+    r"releases/download|gh\s+release\s+download|raw\.githubusercontent\.com|"
+    r"api\.github\.com/repos/\S*/releases"
+)
+
+
+def public_fetches(text: str) -> list[str]:
+    return [ln.strip() for ln in _live_lines(text) if PUBLIC_FETCH.search(ln)]
+
+
+def test_public_fetch_detector_catches_the_shapes_it_must():
+    for bad in (
+        "curl -L https://github.com/x/y/releases/download/t/f -o f",
+        "gh release download models-abc --dir data",
+        "wget https://raw.githubusercontent.com/x/y/main/f.pkl",
+        "curl https://api.github.com/repos/x/y/releases/tags/t",
+    ):
+        assert public_fetches(bad), bad
+    assert not public_fetches("# gh release download t (old)\npython3 scripts/release_models.py")
+
+
+@pytest.mark.parametrize("path", _ci_files(), ids=lambda p: p.name)
+def test_workflow_has_no_public_release_fetch(path: Path):
+    found = public_fetches(path.read_text("utf-8"))
+    assert not found, f"{path.relative_to(ROOT)} fetches from a public release: {found}"
+
+
 def _scripts_run_by_ci() -> list[Path]:
     refs = set()
     for wf in _ci_files():

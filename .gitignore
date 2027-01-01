@@ -55,3 +55,4 @@ reports/charts/resolution_per_component_mae_*.png
 
 # CI model cache (scripts/release_models.py fetch); never committed
 .model-assets/
+.model-cache/

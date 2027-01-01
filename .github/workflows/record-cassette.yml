@@ -109,12 +109,13 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
-      # All manifest files from the GitHub release (cached, sha256-verified); no GCS read.
+      # All manifest files from the private HF dataset (cached encrypted, sha256-verified); no GCS read.
       # GCP auth above is still used, for the Groq key in Secret Manager only.
-      - name: Model files (release, cached, verified)
+      - name: Model files (private HF dataset, cached, verified)
         uses: ./.github/actions/models
         with:
           mode: populate
+          hf-token: ${{ secrets.HF_TOKEN }}
 
       - name: Get Groq API key from Secret Manager
         run: |

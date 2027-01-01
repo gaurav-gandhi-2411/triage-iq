@@ -1,18 +1,23 @@
-"""Model artifacts for CI, served from a GitHub release instead of GCS.
+"""Model artifacts for CI, served from a PRIVATE Hugging Face dataset repo.
 
-Why: CI downloaded the model set from the GCS models bucket on every eval-gate job,
-twice per job (the download step and then the drift guard, which re-downloaded every file),
-and twice per commit (push and pull_request). That egress was about 650 GiB in Dec 2026 and
-851 GiB in Oct 2026, billed as internet egress. GitHub release assets on a public repo have no
-bandwidth charge ("There is no limit on the total size of a release, nor bandwidth usage.",
-docs.github.com, about-releases), and each file must be under 2 GiB (largest here: 321 MiB).
+Why private (2026-12-31): the files hold scraped public issue text, and a content scan found
+credential-shaped strings and email addresses in the training parquets and meta.pkl files. They
+were briefly public as GitHub release assets (release models-484582d02891, now a draft).
+Why not GCS: CI egress from the models bucket was the project's main cloud cost (about 650 GiB in
+Dec 2026, docs/COST_GUARDRAILS.md). A free Hugging Face account includes 100GB of private storage
+(huggingface.co/docs/hub/storage-limits, read 2026-12-31); this set is about 940 MB.
 
-The release tag is derived from MANIFEST.sha256, so a manifest change needs a new release,
-and an old commit always fetches the files its own manifest pins.
+Access needs HF_TOKEN (read access to HF_REPO). There is deliberately no fallback to any public
+source or to Cloud Storage: without a token, fetch stops before making any request.
 
-    publish  verify local copies against the manifest, then create the release and upload them
+The revision is a tag derived from MANIFEST.sha256, so a manifest change needs a new upload, and
+an old commit always fetches the files its own manifest pins. Every file is sha256-checked after
+download, so a moved tag cannot change what CI loads.
+
+    publish  verify local copies against the manifest, upload them to HF_REPO (which must be
+             private) and tag that commit with the manifest tag
     fetch    make every manifest file present and hash-verified under data/, downloading from
-             the release only what is missing or wrong in the asset dir (the CI cache)
+             HF_REPO only what is missing or wrong in the asset dir (the CI cache)
     verify   hash-check the files under data/ against the manifest; never downloads
 
 Asset names flatten the path: data/models/x/index.faiss -> models__x__index.faiss.
@@ -24,18 +29,26 @@ import argparse
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "data" / "models" / "MANIFEST.sha256"
-REPO = "gaurav-gandhi-2411/triage-iq"
+HF_REPO = "gauravgandhi2411/triageiq-ci-models"  # private dataset repo
+HF_BASE = "https://huggingface.co/datasets"
 ASSET_DIR = ROOT / ".model-assets"
-MAX_ASSET_BYTES = 2 * 1024**3  # GitHub per-file limit: "must be under 2 GiB"
+# Hugging Face's recommended per-file ceiling (hard limit 500GB); far above this set's 321 MiB.
+MAX_ASSET_BYTES = 200 * 1000**3
+NO_TOKEN = (
+    "HF_TOKEN is not set. The model files live in the PRIVATE Hugging Face dataset {repo}. Set a "
+    "read-only token as the repository Actions secret HF_TOKEN, and as a Dependabot secret too "
+    "(Dependabot runs get no Actions secrets). Fork pull requests get no secrets and cannot "
+    "fetch. There is no public or Cloud Storage fallback."
+)
 
 
 def read_manifest(path: Path | None = None) -> list[tuple[str, str]]:
@@ -72,42 +85,77 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _download(url: str, dest: Path, attempts: int = 3) -> None:
+def hf_token() -> str:
+    """HF_TOKEN from the environment, or SystemExit with setup instructions. Never printed."""
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if not token:
+        sys.exit(NO_TOKEN.format(repo=HF_REPO))
+    return token
+
+
+def _download(url: str, dest: Path, token: str, attempts: int = 3) -> None:
+    """GET url with the token. The Authorization header is not sent again on redirects: Hugging
+    Face redirects file downloads to a signed CDN URL that needs no token. 401/403/404 are not
+    retried, because a missing grant or an unpublished tag does not fix itself."""
+    tmp = dest.with_suffix(dest.suffix + ".part")
     for i in range(attempts):
+        req = urllib.request.Request(url)  # noqa: S310 -- fixed https base, see fetch()
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
         try:
-            tmp = dest.with_suffix(dest.suffix + ".part")
-            with urllib.request.urlopen(url, timeout=120) as r, tmp.open("wb") as f:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=120) as r, tmp.open("wb") as f:  # noqa: S310
                 shutil.copyfileobj(r, f, 1 << 20)
             tmp.replace(dest)
             return
-        except OSError as e:
+        except urllib.error.HTTPError as e:
+            tmp.unlink(missing_ok=True)
+            if e.code in (401, 403, 404):
+                sys.exit(
+                    f"HTTP {e.code} for {url.rsplit('/', 1)[1]} from {HF_REPO}: check that "
+                    "HF_TOKEN can read the repo and that this manifest's tag was published."
+                )
             if i == attempts - 1:
                 raise
-            print(f"  retry {i + 1} after {e}")
-            time.sleep(5 * (i + 1))
+            print(f"  retry {i + 1} after HTTP {e.code}")
+        except OSError as e:
+            tmp.unlink(missing_ok=True)
+            if i == attempts - 1:
+                raise
+            print(f"  retry {i + 1} after {type(e).__name__}")
+        time.sleep(5 * (i + 1))
 
 
 def fetch(asset_dir: Path, offline: bool, base_url: str | None = None) -> int:
-    """Return the number of files downloaded. Raises SystemExit on any unverifiable file."""
+    """Return the number of files downloaded. Raises SystemExit on any unverifiable file, and
+    before any request when a download is needed but HF_TOKEN is not set."""
     tag = release_tag()
-    base = base_url or f"https://github.com/{REPO}/releases/download/{tag}"
+    base = base_url or f"{HF_BASE}/{HF_REPO}/resolve/{tag}"
     asset_dir.mkdir(parents=True, exist_ok=True)
+    entries = read_manifest()
+    missing = {
+        rel
+        for digest, rel in entries
+        if not (
+            (asset_dir / asset_name(rel)).is_file()
+            and sha256(asset_dir / asset_name(rel)) == digest
+        )
+    }
+    if missing and offline:
+        sys.exit(f"MISSING in cache (offline, will not download): {sorted(missing)[0]}")
+    token = hf_token() if missing else ""
     downloaded = 0
-    for digest, rel in read_manifest():
+    for digest, rel in entries:
         cached = asset_dir / asset_name(rel)
-        if not (cached.is_file() and sha256(cached) == digest):
-            if offline:
-                sys.exit(f"MISSING in cache (offline, will not download): {rel}")
+        if rel in missing:
             print(f"  download {asset_name(rel)}")
-            _download(f"{base}/{asset_name(rel)}", cached)
+            _download(f"{base}/{asset_name(rel)}", cached, token)
             downloaded += 1
             if sha256(cached) != digest:
                 cached.unlink()
-                sys.exit(f"HASH MISMATCH after download: {rel} (release {tag})")
+                sys.exit(f"HASH MISMATCH after download: {rel} ({HF_REPO}@{tag})")
         target = ROOT / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cached, target)
-    print(f"fetch: {len(read_manifest())} files in place, {downloaded} downloaded ({tag})")
+    print(f"fetch: {len(entries)} files in place, {downloaded} downloaded ({tag})")
     return downloaded
 
 
@@ -127,7 +175,8 @@ def verify() -> None:
 def publish(sources: list[Path], dry_run: bool) -> None:
     """Find each manifest file among the sources (dirs searched by path under data/, by parent
     dir + name, by name; or a file given directly), accept a candidate only if its sha256 equals
-    the manifest's, stage it under its asset name, and upload all of them to one new release."""
+    the manifest's, stage it under its asset name, upload them to HF_REPO in one commit and tag
+    that commit with the manifest tag. Refuses if HF_REPO is not private."""
     entries = read_manifest()
     tag = release_tag()
     with tempfile.TemporaryDirectory() as tmp:
@@ -152,7 +201,7 @@ def publish(sources: list[Path], dry_run: bool) -> None:
             if match is None:
                 sys.exit(f"no local copy with the manifest hash for {rel}")
             if match.stat().st_size >= MAX_ASSET_BYTES:
-                sys.exit(f"{rel} is over GitHub's 2 GiB per-asset limit")
+                sys.exit(f"{rel} is over Hugging Face's recommended 200GB per-file limit")
             out = Path(tmp) / asset_name(rel)
             shutil.copyfile(match, out)
             staged.append(str(out))
@@ -160,28 +209,19 @@ def publish(sources: list[Path], dry_run: bool) -> None:
         if dry_run:
             print(f"dry run: {len(staged)} files verified for {tag}; nothing uploaded")
             return
-        notes = (
-            "Model and index files pinned by data/models/MANIFEST.sha256 "
-            "(tag = hash of that manifest). Fetched by scripts/release_models.py in CI."
+        from huggingface_hub import HfApi  # local publishing only; not imported by CI
+
+        api = HfApi(token=hf_token())
+        if not api.dataset_info(HF_REPO).private:
+            sys.exit(f"{HF_REPO} is not private; refusing to upload")
+        commit = api.upload_folder(
+            repo_id=HF_REPO,
+            repo_type="dataset",
+            folder_path=tmp,
+            commit_message=f"{tag}: {len(staged)} files pinned by triage-iq MANIFEST.sha256",
         )
-        subprocess.run(
-            [
-                "gh",
-                "release",
-                "create",
-                tag,
-                "--repo",
-                REPO,
-                "--title",
-                tag,
-                "--notes",
-                notes,
-                "--latest=false",
-                *staged,
-            ],
-            check=True,
-        )
-    print(f"published {len(staged)} assets to {tag}")
+        api.create_tag(HF_REPO, tag=tag, revision=commit.oid, repo_type="dataset")
+    print(f"published {len(staged)} files to {HF_REPO}@{tag}")
 
 
 def main(argv: list[str] | None = None) -> None:

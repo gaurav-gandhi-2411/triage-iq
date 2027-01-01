@@ -120,7 +120,7 @@ jobs:
             --memory 4Gi \
             --cpu 2 \
             --min-instances 0 \
-            --max-instances 3 \
+            --max-instances 1 \
             --concurrency 8 \
             --cpu-throttling \
             --timeout 300 \

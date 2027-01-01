@@ -15,9 +15,8 @@ name: Health Monitor
 # updated to point at the new project but has not been re-run; tracked as follow-up, not done
 # in this migration pass). Until that's redone, GitHub's ~34-135min real fire interval (measured
 # 2026-08-10, throttled below its 30min nominal schedule on this low-activity repo) is the only
-# automated interval-based check running, plus the new billing-check job below which closes the
-# specific gap neither /health nor a GCP uptime check would catch promptly (see that job's own
-# comment).
+# automated interval-based check running, plus a billing check that was removed 2026-12-31 (see the
+# note above model-availability-check; no GCP sign-in is allowed outside deploy.yml).
 #
 # The same investigation also found this workflow had been essentially non-functional as a
 # check since it was written: 99/100 recent runs failed with curl error 28 (timeout) because
@@ -51,76 +50,13 @@ concurrency:
 
 env:
   SERVICE_URL: https://triageiq-api-1014562031321.us-central1.run.app
-  GCP_PROJECT: triageiq-prod-260812
 
 jobs:
-  billing-check:
-    # 2026-08-12 addition (ADR-0050): both this project's billing outages (2026-08-05 and
-    # 2026-08-12) were caught late or by accident -- /health alone can't catch either promptly,
-    # because a warm Cloud Run revision keeps returning 200 for hours after billing is disabled;
-    # the outage only becomes visible to /health on the service's next cold start, which is
-    # unbounded for a low-traffic --min-instances=0 service. This checks the actual cause
-    # directly instead of waiting on a downstream, delayable symptom (rule 85a: a control should
-    # reach the real failure surface, not just a proxy for it).
-    #
-    # Runs as a dedicated, minimal-privilege service account (triageiq-billing-monitor,
-    # roles/browser only -- the smallest project-level role that includes
-    # resourcemanager.projects.get) rather than granting the deployer SA any new project-level
-    # permission, keeping triageiq-deployer's own zero-project-level-grants property (ADR-0038/
-    # 0050) intact. billing.viewer is not bindable at the project level (confirmed: GCP rejects
-    # it with INVALID_ARGUMENT) -- roles/browser is the correct minimal role for this read.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10  # measured <30 s
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Authenticate to GCP (billing-monitor identity)
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: triageiq-billing-monitor@${{ env.GCP_PROJECT }}.iam.gserviceaccount.com
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Assert billing is enabled
-        run: |
-          # 2026-08-14: this read used to be
-          #     ENABLED=$(gcloud billing projects describe ... --format='value(billingEnabled)')
-          #     if [ "$ENABLED" != "True" ]; then <report DISABLED>; fi
-          # which conflates two completely different facts. If the gcloud call FAILS -- the
-          # monitor SA loses roles/browser, the Cloud Billing API gets disabled, WIF expires,
-          # a network blip -- then $ENABLED is the empty string, and "" != "True", so the guard
-          # announced a confirmed billing outage citing two real incidents and a recovery
-          # runbook. It did exactly that on 2026-08-13/14 while the service was demonstrably
-          # healthy (a 61s COLD START returned 200, and a cold start is impossible without
-          # billing -- the very asymmetry the comment above relies on).
-          #
-          # That is worse than a guard going quiet. This is the alarm for the failure mode that
-          # went undetected for 12 days; teaching its owner that it cries wolf disarms the one
-          # signal that most needs to be believed. Both outcomes below still FAIL CLOSED -- the
-          # job exits non-zero either way -- but they say different things, because the response
-          # differs: UNVERIFIED means go fix the monitor's IAM, DISABLED means go relink billing.
-          set -o pipefail
-          if ! OUT=$(gcloud billing projects describe "${{ env.GCP_PROJECT }}" \
-                       --format='value(billingEnabled)' 2>&1); then
-            echo "::error::UNVERIFIED -- could not read billing state for ${{ env.GCP_PROJECT }}. This is NOT a confirmed outage: the check itself failed, most likely the triageiq-billing-monitor service account losing roles/browser, the Cloud Billing API being disabled, or WIF auth failing. Billing may be perfectly fine. Fix the monitor before drawing any conclusion about production. gcloud said: ${OUT}"
-            exit 1
-          fi
-          echo "billingEnabled=${OUT}"
-          case "${OUT}" in
-            True)
-              ;;
-            False)
-              echo "::error::Billing is DISABLED on ${{ env.GCP_PROJECT }} -- this is the exact failure mode from ADR-0038 (2026-08-05, undetected 12 days) and ADR-0050 (2026-08-12, caught by chance via CI). Production is still serving its current warm revision but will fail on the next cold start. See ADR-0050 for the recovery procedure (new project + billing account, do not attempt to relink without confirming the account itself is the problem)."
-              exit 1
-              ;;
-            *)
-              echo "::error::UNVERIFIED -- gcloud exited 0 but returned an unexpected billingEnabled value: '${OUT}'. Treated as a failure because an unrecognised answer is not a verified answer. Do not assume production is down; establish what this value means first."
-              exit 1
-              ;;
-          esac
+  # The billing-check job (GCP sign-in as triageiq-billing-monitor) was removed 2026-12-31:
+  # no workflow except deploy.yml may sign in to GCP (tests/test_no_gcs_in_ci.py, rule R4).
+  # Billing state is now covered by the daily cost/billing monitor designed in
+  # docs/COST_INCIDENT_2026-12.md. It is not enabled: it needs its own read-only identity and a
+  # reviewed GCP_AUTH_ALLOWED entry.
 
   model-availability-check:
     # Closes the gap that let /triage return 500 on every real request from 2026-08-16 (Groq
@@ -137,7 +73,6 @@ jobs:
     timeout-minutes: 10  # measured <30 s
     permissions:
       contents: read
-      id-token: write
     outputs:
       failure_kind: ${{ steps.groq.outputs.failure_kind || steps.models.outputs.failure_kind }}
     steps:
@@ -164,27 +99,19 @@ jobs:
           echo "triage_model=$TRIAGE_MODEL" >> "$GITHUB_OUTPUT"
           echo "Configured triage model: $TRIAGE_MODEL"
 
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: triageiq-deployer@${{ env.GCP_PROJECT }}.iam.gserviceaccount.com
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Get Groq API key from Secret Manager
-        run: |
-          KEY=$(gcloud secrets versions access latest \
-            --secret=groq-api-key \
-            --project=${{ env.GCP_PROJECT }})
-          echo "::add-mask::$KEY"
-          echo "GROQ_API_KEY=$KEY" >> "$GITHUB_ENV"
-
       - name: Confirm the production key is accepted AND the production model is live on Groq
         id: groq
+        env:
+          # A GitHub Actions secret, not Secret Manager: no workflow except deploy.yml may sign
+          # in to GCP. Keep it equal to the production key (groq-api-key in Secret Manager).
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
           set -o pipefail
+          if [ -z "${GROQ_API_KEY}" ]; then
+            echo "failure_kind=monitor_broken" >> "$GITHUB_OUTPUT"
+            echo "::error::The repository Actions secret GROQ_API_KEY is missing, so this check cannot run. Add it (a copy of the production key). There is no GCP sign-in outside deploy.yml."
+            exit 1
+          fi
           RESP=$(curl -sS -w "\n%{http_code}" \
             -H "Authorization: Bearer $GROQ_API_KEY" \
             https://api.groq.com/openai/v1/models)
@@ -194,7 +121,7 @@ jobs:
           # titled and labelled issue (1e). Two production keys have died without rotation.
           if [ "$HTTP_CODE" = "401" ]; then
             echo "failure_kind=groq_key_rejected" >> "$GITHUB_OUTPUT"
-            echo "::error::Groq rejected the PRODUCTION API key (401 invalid_api_key) read from Secret Manager (groq-api-key:latest). This is NOT a model deprecation. Every /triage request is failing. Rotate: add a new Secret Manager version, then redeploy."
+            echo "::error::Groq rejected the PRODUCTION API key (401 invalid_api_key) held in the repository Actions secret GROQ_API_KEY (a copy of groq-api-key in Secret Manager). This is NOT a model deprecation. Every /triage request is failing. Rotate: add a new Secret Manager version, then redeploy."
             exit 1
           fi
           if [ "$HTTP_CODE" != "200" ]; then
@@ -334,7 +261,7 @@ jobs:
     # GitHub issue instead, using only the default GITHUB_TOKEN -- no new secret.
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [billing-check, model-availability-check, check, alert-selftest]
+    needs: [model-availability-check, check, alert-selftest]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       issues: write

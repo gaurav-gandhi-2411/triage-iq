@@ -41,10 +41,6 @@ concurrency:
   group: record-cassette-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  GCP_REGION: us-central1
-  GCP_PROJECT: triageiq-prod-260812
-
 jobs:
   record:
     name: Record cassette on CI platform
@@ -56,7 +52,6 @@ jobs:
     timeout-minutes: 130
     permissions:
       contents: write
-      id-token: write
       actions: read  # list/download artifacts from prior runs of this workflow, for resume
       pull-requests: write  # open the baseline-update PR (main requires the "test" status check, so a direct push is always rejected -- see the "Commit and push" step below)
 
@@ -100,30 +95,24 @@ jobs:
       - name: Preserve pre-record baseline for before/after diff
         run: cp reports/eval_baseline.json /tmp/eval_baseline.OLD.json
 
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: triageiq-deployer@triageiq-prod-260812.iam.gserviceaccount.com
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v3
-
       # All manifest files from the private HF dataset (cached encrypted, sha256-verified); no GCS read.
-      # GCP auth above is still used, for the Groq key in Secret Manager only.
+      # No GCP sign-in here (only deploy.yml may): the Groq key is the repo Actions secret GROQ_API_KEY.
       - name: Model files (private HF dataset, cached, verified)
         uses: ./.github/actions/models
         with:
           mode: populate
           hf-token: ${{ secrets.HF_TOKEN }}
 
-      - name: Get Groq API key from Secret Manager
+      - name: Require the GROQ_API_KEY repository secret
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
-          KEY=$(gcloud secrets versions access latest \
-            --secret=groq-api-key \
-            --project=${{ env.GCP_PROJECT }})
-          echo "::add-mask::$KEY"
-          echo "GROQ_API_KEY=$KEY" >> "$GITHUB_ENV"
+          if [ -z "${GROQ_API_KEY}" ]; then
+            echo "::error title=GROQ_API_KEY missing::Add the repository Actions secret GROQ_API_KEY (a copy of the production Groq key). This workflow no longer signs in to GCP; only deploy.yml may."
+            exit 1
+          fi
+          echo "::add-mask::$GROQ_API_KEY"
+          echo "GROQ_API_KEY=$GROQ_API_KEY" >> "$GITHUB_ENV"
 
       - name: Read configured triage model (single source of truth)
         run: |

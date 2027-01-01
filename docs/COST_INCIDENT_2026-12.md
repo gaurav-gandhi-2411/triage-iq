@@ -65,7 +65,17 @@ Each guard fails the build. Each was proven by planting one violation in a scrat
 | Concurrency group with `cancel-in-progress: true` (deploy.yml exempt: it queues) | `::test_every_workflow_cancels_superseded_runs`, `::test_deploy_exemption_is_only_deploy_yml` | `cancel-in-progress: false` in ci.yml |
 | `timeout-minutes` (1..180) on every job | `::test_every_job_has_a_timeout` | removed from ci.yml's test job |
 | No schedule more often than hourly (live and paused crons; year simulated minute by minute) | `::test_no_schedule_more_frequent_than_hourly` | live `*/30 * * * *` in health-monitor.yml |
-| These tests stay inside the required check | `::test_ci_yml_keeps_this_suite_inside_the_required_test_check` | `pytest tests/ --ignore=tests/test_workflow_policy.py` in ci.yml |
+| These tests stay inside the required check, and pytest's exit code decides the job (one command; no `|| true`, `;`, `set +e`, step `if`/`timeout-minutes`/`continue-on-error`, or `PYTEST_ADDOPTS`) | `::test_ci_yml_keeps_this_suite_inside_the_required_test_check` | `pytest tests/ --ignore=tests/test_workflow_policy.py` in ci.yml |
+| No Pages publisher (this repo has no Pages site) | `test_no_gcs_in_ci.py::test_nothing_publishes_to_github_pages` | `uses: actions/deploy-pages` (planted in the detector test) |
+| No GCS, registry or release import or command in Python CI runs or in `tests/` (AST: multi-line imports, `gcsfs`, list-form commands) | `::test_ci_reachable_python_has_no_gcs_registry_or_release_imports_and_commands`, `::test_tests_dir_never_reads_gcs_or_a_registry_or_a_release` | `from google.cloud import (storage,)` in a test file; `["gh", "release", "download"]` (planted in `::test_ast_detector_catches_the_shapes_it_must`) |
+| No `pull_request_target`, no workflow that dispatches another | `test_workflow_policy.py::test_no_pull_request_target_and_no_workflow_dispatch_chains` | `gh workflow run ci.yml` (planted in the detector test) |
+
+Rows after the first table were added 2027-01-02 after an independent reviewer got violations past
+the first version. Their planted cases live in the detector tests (`*_catches_the_shapes_it_must`)
+or in `tmp_path` repos, not in a scratch copy of this repo. Scan surface: workflows; local actions
+named by any `uses: ./path`; scripts under `.github/`, `scripts/`, `tools/`, `deploy/`, `eval/` or
+named after `bash|sh|python3 <path>`; their imports; Makefiles (when CI runs `make`); `tests/`.
+Shell lines are joined across backslash continuations before every line pattern.
 
 **3. No data where a fork can read it.** Models come from the private Hugging Face dataset
 `gauravgandhi2411/triageiq-ci-models` (`scripts/release_models.py`), cached only as AES-256
@@ -144,9 +154,27 @@ gh variable set GCP_COST_MONITOR_PROVIDER --repo gaurav-gandhi-2411/triage-iq \
   --body projects/1014562031321/locations/global/workloadIdentityPools/gh-actions-pool/providers/gh-cost-monitor
 ```
 
-To enable it: add `.github/workflows/cost-monitor.yml` as below, and add that path to
-`GCP_AUTH_ALLOWED` in `tests/test_no_gcs_in_ci.py` in the same PR (a reviewed exception). It
-passes the workflow policy tests as written.
+To enable it, one PR adds `.github/workflows/cost-monitor.yml` (the YAML below, unchanged) and makes
+two edits in `tests/test_no_gcs_in_ci.py`:
+
+1. `GCP_AUTH_ALLOWED = {".github/workflows/deploy.yml", ".github/workflows/cost-monitor.yml"}`
+2. `test_gcp_auth_allowed_is_exactly_deploy_yml` asserts
+   `{DEPLOY, ".github/workflows/cost-monitor.yml"} == GCP_AUTH_ALLOWED`. Its name then reads wrong;
+   rename it in the same edit.
+
+`tests/test_workflow_policy.py` needs no change. The YAML passes R1 only because the Cloud
+Monitoring metric namespace `storage.googleapis.com/network/` is exempt (a metric type, not an API
+path); a URL-form `https://storage.googleapis.com/...` is still a read, even for a bucket named
+`network`.
+
+Checked 2027-01-02 in a scratch copy of the repo at the commit that adds the guard changes, with
+this YAML written to `.github/workflows/cost-monitor.yml` (VERIFIED, pytest output):
+
+| Step | Result |
+|---|---|
+| Workflow added, no test edits | 1 failed, 117 passed: `test_gcp_sign_in_only_in_deploy_yml` (the auth action and the `id-token: write` grant) |
+| Only edit 1 | 1 failed, 117 passed: `test_gcp_auth_allowed_is_exactly_deploy_yml` |
+| Edits 1 and 2 | `test_no_gcs_in_ci.py`, `test_workflow_policy.py`, `test_deploy_paths_filter.py`, `test_smoke_quota_pass.py`: 135 passed |
 
 ```yaml
 name: Cost monitor (daily)
@@ -250,7 +278,33 @@ Run in order, each with `--account=gaurav.gandhi1129@gmail.com`.
   built at runtime). The credential layer still stops a signed-in read; an anonymous public
   object would not need credentials, and no bucket is public today.
 - A script started through a dynamically built shell string, which the reachability walk cannot
-  follow.
+  follow. More generally, anything assembled at runtime: a command or URL joined from pieces
+  (`"gs:" + "//"`, `f"{tool} release download"`), `eval`, `getattr`, base64.
+- Code in other languages. Python, shell, PowerShell and Makefiles are scanned; a `node x.js`,
+  `npm run` script (package.json), Go or Ruby program that reads GCS or a release is not. A
+  third-party action (`uses: owner/repo@v1`) is judged by name only, not by what it does inside,
+  and a reusable workflow from another repo is not read.
+- In Python and in `tests/`, a command string is flagged only where the command starts (line start,
+  or after `;`, `&`, `|`, `(`). `env X=1 gsutil ...` or `sudo gsutil ...` inside a Python string
+  passes; the same line in a workflow is caught by the unanchored line patterns.
+- `tests/` imports of first-party modules are not followed (a test that imports
+  `tools/groq_budget/gcs_state.py` and calls it against a real bucket passes; the inventory
+  `KNOWN_GCS_FILES` only stops CI entry points from importing it). `tests/` files that are not
+  Python are not read, and `tests/test_no_gcs_in_ci.py` and `tests/test_workflow_policy.py` are
+  excluded from the AST scan because they hold the patterns as data.
+- `gh api` against releases is caught when `/releases` is a literal in the command; a path built
+  from variables is not. GraphQL `releases(` is caught, other GraphQL shapes are not.
+- A Google API host other than storage, the registry and the token services (for example
+  `run.googleapis.com`) reached with `curl`. It needs a token, which only deploy.yml and the
+  monitor can get, but no test reads for it.
+- Triggers: `workflow_run` and `repository_dispatch` chains are not policed (only
+  `pull_request_target` and `gh workflow run`/the dispatches API written in a workflow file; a
+  script that dispatches is not read for it). Concurrency is checked at workflow level only, and
+  `cancel-in-progress` cancels only within one group, so a workflow that sets its own group per
+  branch name still runs once per branch.
+- A `run:` folded with `>` or spread over several plain lines is refused, but other multi-line
+  values (for example `with: script: >` for github-script) are scanned line by line, so a command
+  split across lines there can pass.
 - Cost that does not come from GitHub: public traffic to the Cloud Run URL (it is `allUsers`
   invokable), UptimeRobot probes, a human running `gsutil` locally. The daily monitor is the
   control for those.

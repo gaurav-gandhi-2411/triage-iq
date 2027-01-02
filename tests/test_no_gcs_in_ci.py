@@ -4,6 +4,8 @@ Rules (each fails the build; none only warns). Scope of every rule: all workflow
 actions, plus every first-party file a workflow runs or imports (ci_import_closure):
   R1  no read from Cloud Storage (gs://, gsutil, gcloud storage, google.cloud.storage).
   R2  no download from a public GitHub release, raw.githubusercontent.com, or the releases API.
+  R2b no read of any release of this repo, draft or published: downloader actions, Octokit
+      release calls, `gh release view/list`, the asset CDN hosts, GraphQL release fields.
   R3  no Artifact Registry / container registry use outside deploy.yml; deploy.yml may build and
       push but never pull; no Dockerfile FROM a registry image.
   R4  no GCP sign-in (auth action, WIF, id-token: write) outside deploy.yml.
@@ -575,6 +577,74 @@ def test_public_fetch_detector_also_catches_upload_and_api_shapes():
 def test_nothing_reachable_from_ci_fetches_a_public_release():
     bad = {rel: public_fetches(t) for rel, t in _scope().items() if public_fetches(t)}
     assert not bad, f"CI (or code it runs) fetches from a public GitHub release: {bad}"
+
+
+# ---- R2b: no read of ANY release of this repo, draft or published --------------------------
+# A draft release is invisible to the public, but a workflow's GITHUB_TOKEN can still list it and
+# download its assets; both draft releases that held scraped data were deleted on 2027-01-02 and
+# their files moved to private HF datasets. PUBLIC_FETCH covers the URL and `gh release download`
+# shapes; these are the other ways a step reaches a release: a downloader action, the Octokit
+# release calls in actions/github-script, `gh release view/list` (they return asset URLs), the asset
+# CDN hosts, the expanded_assets page, a `${{ github.repository }}/releases` URL, and GraphQL.
+ANY_RELEASE_READ = re.compile(
+    r"uses:\s*['\"]?[\w.-]+/[\w.-]*release[\w.-]*|"
+    r"\b(?:getRelease(?:ByTag|Asset)?|getLatestRelease|listReleases|listReleaseAssets|"
+    r"downloadReleaseAsset|releaseAssets)\b|"
+    r"\brepos\.\w*[Rr]elease|"
+    r"gh\s+release\s+(?:view|list)\b|"
+    r"(?:release-assets|objects)\.githubusercontent\.com|"
+    r"/releases/(?:download|assets|tags|latest|expanded_assets)\b|"
+    r"\}\}/releases\b|"
+    r"\brelease\s*\(\s*tagName",
+    re.I,
+)
+
+
+def any_release_reads(text: str) -> list[str]:
+    return [
+        ln.strip()
+        for ln in _live_lines(text)
+        if ANY_RELEASE_READ.search(ln) or PUBLIC_FETCH.search(ln)
+    ]
+
+
+def test_any_release_detector_catches_draft_and_published_shapes():
+    for bad in (
+        "uses: robinraju/release-downloader@v1.11",
+        "uses: dsaltares/fetch-gh-release-asset@1.1.2",
+        "- uses: 'Legion2/download-release-action@v2'",
+        "await github.rest.repos.getReleaseByTag({owner, repo, tag: 'models-x'})",
+        "const a = await github.rest.repos.listReleaseAssets({owner, repo, release_id})",
+        "github.request('GET /repos/{owner}/{repo}/releases/assets/{asset_id}', opts)",
+        "octokit.repos.getReleaseAsset({ owner, repo, asset_id, headers })",
+        "gh release view vscode-retrain-data --json assets -q '.assets[].url'",
+        "gh release list --limit 5",
+        "curl -L https://release-assets.githubusercontent.com/github-production-release-asset/1",
+        "curl -L https://objects.githubusercontent.com/github-production-release-asset-2e65be/1",
+        "curl https://github.com/o/r/releases/expanded_assets/t",
+        'curl -L "${{ github.server_url }}/${{ github.repository }}/releases/download/t/f"',
+        "wget ${{ github.server_url }}/${{ github.repository }}/releases",
+        "gh api graphql -f query='{ repository { release(tagName: \"t\") { releaseAssets { id } } } }'",
+        "GH RELEASE VIEW t",
+    ):
+        assert any_release_reads(bad), bad
+    for good in (
+        "uses: actions/checkout@v4",
+        "uses: ./.github/actions/models",
+        "gh pr view 1 --json title",
+        "python3 scripts/release_models.py --repo gauravgandhi2411/triageiq-ci-models",
+        "# gh release view t (retired)",
+    ):
+        assert not any_release_reads(good), good
+
+
+def test_nothing_reachable_from_ci_reads_any_release_draft_or_published():
+    bad = {rel: any_release_reads(t) for rel, t in _scope().items() if any_release_reads(t)}
+    assert not bad, (
+        f"CI (or code it runs) reads a GitHub release (draft or published): {bad}. Release "
+        "assets are reachable with the workflow token even as drafts; read from the private HF "
+        "dataset instead, as #444 does."
+    )
 
 
 # ---- R3: no Artifact Registry / container registry pull on a runner -------------------------
@@ -1280,7 +1350,7 @@ def _argv_is_bad(lead: list[str], node: ast.AST) -> bool:
     if tool in {"huggingface-cli", "hf"}:
         return bool({"download", "upload"} & rest)
     if tool == "gh" and "release" in rest:
-        return bool({"download", "upload", "create", "edit"} & rest)
+        return bool({"download", "upload", "create", "edit", "view", "list"} & rest)
     if tool == "gh" and lead[1:2] == ["api"]:  # any argument, in any position
         return any(
             isinstance(n, ast.Constant) and isinstance(n.value, str) and "/releases" in n.value
@@ -1370,6 +1440,7 @@ def test_ast_detector_catches_the_shapes_it_must():
         "import importlib\nimportlib.import_module('google.cloud.storage')",
         "__import__('gcsfs')",
         'subprocess.run(["gh", "release", "download", "t"])',
+        'subprocess.run(["gh", "release", "view", "t", "--json", "assets"])',  # asset URLs
         'subprocess.run(("gh", "release", "upload", "t", f))',
         'cmd = ["gh", "release", "create", tag, "--notes", "x"]',
         'cmd = ["gh", "release", "edit", tag]',
@@ -1400,7 +1471,6 @@ def test_ast_detector_catches_the_shapes_it_must():
         "from google.cloud import firestore, secretmanager",
         "from huggingface_hub import HfApi",
         'subprocess.run(["gh", "pr", "view", "1"])',
-        'subprocess.run(["gh", "release", "view", "t"])',
         'subprocess.run(["docker", "build", "-t", "x", "."])',
         'subprocess.run(["gcloud", "run", "deploy", "api"])',
         'assert "gs://bucket/x" in cmd',

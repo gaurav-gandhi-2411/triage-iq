@@ -139,9 +139,9 @@ def test_post_deploy_workflow_closes_on_pass_and_alerts_on_other_failures():
     wf = _workflow("post-deploy-smoke.yml")
     text = (ROOT / ".github" / "workflows" / "post-deploy-smoke.yml").read_text("utf-8")
     if "schedule" in wf[True]:
-        assert wf[True]["schedule"][0]["cron"] == "*/30 * * * *"
+        assert wf[True]["schedule"][0]["cron"] == "0 * * * *"
     else:  # paused until the GCP migration (2026-12-31): the schedule is kept, commented
-        assert "#    - cron: '*/30 * * * *'" in text and "workflow_dispatch" in wf[True]
+        assert "#    - cron: '0 * * * *'" in text and "workflow_dispatch" in wf[True]
     job = wf["jobs"]["recheck"]
     assert job["permissions"]["issues"] == "write"
     text = (ROOT / ".github" / "workflows" / "post-deploy-smoke.yml").read_text("utf-8")
